@@ -802,6 +802,7 @@ export interface DesktopApi {
   minimizeWindow(): Promise<void>;
   releaseWindowFocus(): Promise<{ released: boolean }>;
   setWindowOpacity(opacity: number): Promise<{ opacity: number }>;
+  setComposerHeight(extra: number): Promise<void>;
   setWindowLayout(layout: "chat" | "settings" | "expanded"): Promise<{
     layout: "chat" | "settings" | "expanded";
     applied: boolean;

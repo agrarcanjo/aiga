@@ -167,18 +167,69 @@ html, body, #root {
 
 .chat-composer textarea {
   display: block;
-  width: 100%;
-  margin: 2px 0 4px;
-  padding: 8px 10px;
+  flex: 1;
+  min-width: 0;
+  field-sizing: content;
+  min-height: 32px;
+  max-height: 72px;
+  padding: 5px 10px;
   resize: none;
   border-radius: 8px;
   background: #242424;
   border: 1px solid #444450;
   color: inherit;
   font: inherit;
-  line-height: 1.5;
+  line-height: 20px;
 }
 
 .chat-composer textarea:focus {
   outline: 1px solid #9295ed;
 }
+
+.profile-picker { position: relative; }
+.profile-picker button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #cccdd9;
+  font: inherit;
+  font-size: 12px;
+  padding: 6px;
+  cursor: pointer;
+}
+.profile-options {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 100;
+  padding: 4px;
+  background: #24242a;
+  border: 1px solid #41414b;
+  border-radius: 9px;
+  box-shadow: 0 6px 22px #0008;
+}
+.profile-options button { width: 100%; }
+.profile-options button[aria-pressed=true] { color: #b8baff; background: #333358; }
+.profile-picker button:hover { background: #383841; }
+
+[data-tip]:is(:hover, :focus-visible)::after {
+  content: attr(data-tip);
+  position: fixed;
+  z-index: 500;
+  top: 46px;
+  right: 10px;
+  max-width: calc(100vw - 20px);
+  padding: 6px 9px;
+  background: #292930;
+  color: #eee;
+  font: 12px/1.4 system-ui;
+  border: 1px solid #43434d;
+  border-radius: 6px;
+  pointer-events: none;
+  animation: show-tip .35s step-end;
+}
+.chat-composer [data-tip]::after { top: auto; bottom: 46px; }
+@keyframes show-tip { from { opacity: 0; } to { opacity: 1; } }

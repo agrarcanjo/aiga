@@ -467,7 +467,7 @@ export function TranslationModePanel({
           </button>
           <button
             type="button"
-            title={
+            data-tip={
               floatingOverlay
                 ? "Voltar legendas para o AIGA"
                 : "Abrir janela flutuante e ocultar legendas no AIGA"
@@ -490,7 +490,7 @@ export function TranslationModePanel({
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <button
           type="button"
-          title="Copiar legendas"
+          data-tip="Copiar legendas"
           aria-label="Copiar legendas"
           onClick={handleCopy}
           disabled={lines.length === 0}
@@ -500,7 +500,7 @@ export function TranslationModePanel({
         </button>
         <button
           type="button"
-          title="Salvar conversa"
+          data-tip="Salvar conversa"
           aria-label="Salvar conversa de tradução"
           onClick={handleSaveConversation}
           disabled={lines.length === 0}

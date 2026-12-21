@@ -27,6 +27,13 @@ test("salva conversa autocontida com HTML, JSON, imagem e áudio", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(result.folderPath, "conversa.json"), "utf-8"));
     assert.equal(manifest.messages[0].screenshots.length, 1);
     assert.equal(manifest.messages[0].audios.length, 1);
+    const updated = service.saveConversation({
+      sessionId: "session-1",
+      messages: [...manifest.messages, { role: "assistant", content: "Resposta final" }]
+    });
+    assert.equal(updated.folderPath, result.folderPath);
+    assert.match(fs.readFileSync(result.htmlPath, "utf8"), /Resposta final/);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(result.folderPath, "conversa.json"))).messages.length, 2);
   } finally {
     Module._load = originalLoad;
     fs.rmSync(root, { recursive: true, force: true });

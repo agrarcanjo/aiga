@@ -10,6 +10,8 @@ function createConversationArchiveService(options = {}) {
   const draftsRoot = path.join(app.getPath("userData"), "conversation-drafts");
   const archivesRoot = path.join(app.getPath("documents"), "AIGA", "Conversas");
 
+  const sessionFolders = new Map();
+
   function stageAttachments(sessionId, screenshots = [], audios = []) {
     const mediaDir = path.join(draftsRoot, safeSegment(sessionId), "media");
     fs.mkdirSync(mediaDir, { recursive: true });
@@ -24,11 +26,12 @@ function createConversationArchiveService(options = {}) {
 
   function saveConversation(payload) {
     const now = new Date();
-    const destination = path.join(archivesRoot, `${now.toISOString().replace(/[:.]/g, "-")}_${safeSegment(payload.sessionId).slice(0, 12)}`);
+    const destination = sessionFolders.get(payload.sessionId) || path.join(archivesRoot, `${now.toISOString().replace(/[:.]/g, "-")}_${safeSegment(payload.sessionId).slice(0, 12)}`);
     const mediaDestination = path.join(destination, "media");
     fs.mkdirSync(mediaDestination, { recursive: true });
+    sessionFolders.set(payload.sessionId, destination);
     const stagedMedia = path.join(draftsRoot, safeSegment(payload.sessionId), "media");
-    if (fs.existsSync(stagedMedia)) fs.cpSync(stagedMedia, mediaDestination, { recursive: true });
+    if (fs.existsSync(stagedMedia)) fs.cpSync(stagedMedia, mediaDestination, { recursive: true, force: false });
     const mediaNames = new Set(fs.readdirSync(mediaDestination));
     const findMedia = (id) => [...mediaNames].find((name) => name.startsWith(`${safeSegment(id)}.`));
     const messages = payload.messages.map((message) => ({ ...message, linkedScreenshotPreviewUrls: undefined, screenshots: (message.linkedScreenshotIds || []).map(findMedia).filter(Boolean), audios: (message.linkedAudioIds || []).map(findMedia).filter(Boolean) }));

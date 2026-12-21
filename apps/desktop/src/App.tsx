@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowUp, AudioLines, BotMessageSquare, Check, Contrast, Download,
-  GripVertical, Images, Keyboard, Languages, LoaderCircle, Maximize, MessageCircle,
+  GripVertical, Images, ChevronDown, Languages, LoaderCircle, Maximize, MessageCircle,
   Mic, MicOff, Minimize, Minus, SendToBack, ScanLine, Settings, Sparkles,
   Square, TriangleAlert, UsersRound, X, Zap,
 } from "lucide-react";
@@ -60,6 +60,51 @@ const C = {
   success: "#22c55e",
 } as const;
 
+const profiles: Record<ModelSelectionProfile, string> = {
+  auto: "Auto", light: "Leve", balanced: "Balanceado", high: "Alto", custom: "Personalizado",
+};
+
+function ProfilePicker({ value, onSelect }: {
+  value: ModelSelectionProfile;
+  onSelect: (profile: ModelSelectionProfile) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="profile-picker"
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={event => {
+        if (event.key === "Escape") {
+          setOpen(false);
+          trigger.current?.focus();
+        }
+      }}
+    >
+      <button ref={trigger} type="button" aria-expanded={open}
+        aria-label={`Estratégia de modelo: ${profiles[value]}`}
+        onClick={() => setOpen(!open)}>
+        {profiles[value]} <ChevronDown size={14} />
+      </button>
+      {open && (
+        <div className="profile-options">
+          {(Object.keys(profiles) as ModelSelectionProfile[]).map(profile => (
+            <button key={profile} type="button" aria-pressed={profile === value}
+              onClick={() => {
+                onSelect(profile);
+                setOpen(false);
+                trigger.current?.focus();
+              }}>
+              {profiles[profile]}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 type IconButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { title: string };
 
 function IconButton({ title, className = "", ...props }: IconButtonProps): JSX.Element {
@@ -67,7 +112,7 @@ function IconButton({ title, className = "", ...props }: IconButtonProps): JSX.E
     <button
       type="button"
       className={`icon-button ${className}`}
-      title={title}
+      data-tip={title}
       aria-label={title}
       {...props}
     />
@@ -81,7 +126,9 @@ export function App(): JSX.Element {
 
   // ── Chat state ──────────────────────────────────────────────────────────
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
-  const [composerOpen, setComposerOpen] = useState(false);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const lastArchiveWrite = useRef(0);
+  const [archiveEnabled, setArchiveEnabled] = useState(false);
   const [askText, setAskText] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -156,7 +203,6 @@ export function App(): JSX.Element {
         void submitAsk(DEFAULT_SCREENSHOT_PROMPT, captureIds, previewDataUrls);
       } else {
         setPendingScreenshotIds((current) => [...new Set([...current, ...captureIds])]);
-        setComposerOpen(true);
         setAskText((current) => current || DEFAULT_SCREENSHOT_PROMPT);
       }
     });
@@ -195,7 +241,6 @@ export function App(): JSX.Element {
       if ((e.ctrlKey || e.metaKey) && e.key === "c") {
         const sel = globalThis.window.getSelection()?.toString().trim();
         if (sel && sel.length > 2) {
-          setComposerOpen(true);
           setAskText(`Analise o seguinte trecho e forneça insights: "${sel}"`);
         }
       }
@@ -343,7 +388,6 @@ export function App(): JSX.Element {
         await submitAsk(DEFAULT_SCREENSHOT_PROMPT, [r.captureId], [r.previewDataUrl]);
       } else {
         setPendingScreenshotIds((ids) => [...ids, r.captureId]);
-        setComposerOpen(true);
         setAskText(DEFAULT_SCREENSHOT_PROMPT);
       }
     } catch { /* silent */ }
@@ -537,7 +581,6 @@ export function App(): JSX.Element {
       setPendingScreenshotIds([]);
       if (fromComposer) {
         setAskText("");
-        setComposerOpen(false);
       }
       if (audioIds?.length) {
         for (const id of audioIds) {
@@ -579,7 +622,6 @@ export function App(): JSX.Element {
   }
 
   function handleAskKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): void {
-    if (e.key === "Escape") setComposerOpen(false);
     if (e.ctrlKey && e.key === "Enter") {
       e.preventDefault();
       void handleSendAsk();
@@ -603,17 +645,44 @@ export function App(): JSX.Element {
     void window.desktopApi.minimizeWindow();
   }
 
-  async function handleSaveConversation(): Promise<void> {
-    if (chatMessages.length === 0 || isSubmitting || conversationSaveStatus === "saving") return;
+  useEffect(() => {
+    if (!archiveEnabled || !chatMessages.length) return;
+    let current = true;
     setConversationSaveStatus("saving");
-    try {
-      await window.desktopApi.saveConversation({ sessionId, messages: chatMessages });
-      setConversationSaveStatus("saved");
-      globalThis.setTimeout(() => setConversationSaveStatus("idle"), 3000);
-    } catch {
-      setConversationSaveStatus("error");
+    const delay = isSubmitting ? Math.max(0, lastArchiveWrite.current + 1000 - Date.now()) : 0;
+    const save = async () => {
+      lastArchiveWrite.current = Date.now();
+      try {
+        const messages = chatMessages.map(message => ({ ...message, linkedScreenshotPreviewUrls: [] }));
+        await window.desktopApi.saveConversation({ sessionId, messages });
+        if (current) setConversationSaveStatus("saved");
+      } catch {
+        if (current) {
+          setConversationSaveStatus("error");
+          setArchiveEnabled(false);
+        }
+      }
+    };
+    const timer = delay ? setTimeout(save, delay) : undefined;
+    if (!delay) void save();
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [archiveEnabled, chatMessages, isSubmitting, sessionId]);
+
+  useEffect(() => {
+    const field = composerRef.current;
+    if (!field) {
+      void window.desktopApi.setComposerHeight(0);
+      return;
     }
-  }
+    const observer = new ResizeObserver(() => {
+      void window.desktopApi.setComposerHeight(Math.min(40, Math.max(0, field.offsetHeight - 32)));
+    });
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, [appMode, settingsOpen, chatExpanded]);
 
   async function handleQuickAnalysisChange(enabled: boolean): Promise<void> {
     quickAnalysisRef.current = enabled;
@@ -678,13 +747,14 @@ export function App(): JSX.Element {
             </IconButton>
             <IconButton
               title={conversationSaveStatus === "saved"
-                ? "Conversa salva em Documentos/AIGA/Conversas"
+                ? "Salvamento automático ativo em Documentos/AIGA/Conversas"
                 : conversationSaveStatus === "error"
                 ? "Falha ao salvar a conversa"
-                : "Salvar conversa completa, imagens e áudios"}
+                : "Salvar conversa e próximas mensagens desta sessão"}
               aria-label="Salvar conversa"
-              disabled={chatMessages.length === 0 || isSubmitting || conversationSaveStatus === "saving"}
-              onClick={() => void handleSaveConversation()}
+              aria-pressed={archiveEnabled}
+              disabled={!chatMessages.length || archiveEnabled}
+              onClick={() => setArchiveEnabled(true)}
             >
               {conversationSaveStatus === "saving" ? <LoaderCircle className="icon-spin" />
                 : conversationSaveStatus === "saved" ? <Check color={C.success} />
@@ -925,6 +995,7 @@ export function App(): JSX.Element {
               key={msg.id}
               style={{
                 alignSelf: msg.role === "user" ? "flex-end" : "flex-start",
+                flexShrink: 0,
                 maxWidth: msg.role === "user" ? "88%" : "100%",
                 overflowWrap: "anywhere",
                 background:
@@ -1118,39 +1189,17 @@ export function App(): JSX.Element {
 
         {/* ── Input bar ─────────────────────────────────────────────── */}
         <div className="chat-composer">
-          {composerOpen && (
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <ProfilePicker value={selectionProfile} onSelect={handleSelectionProfileChange} />
             <textarea
-              autoFocus
+              ref={composerRef}
+              rows={1}
               aria-label="Pergunta"
               value={askText}
               onChange={(e) => setAskText(e.target.value)}
               onKeyDown={handleAskKeyDown}
-              placeholder="Digite sua pergunta… (Ctrl+Enter para enviar)"
-              style={{ height: chatExpanded ? 77 : 38 }}
+              placeholder="Digite sua pergunta…"
             />
-          )}
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <select
-              aria-label="Estratégia de modelo"
-              title="Estratégia de modelo"
-              value={selectionProfile}
-              onChange={(e) => void handleSelectionProfileChange(e.target.value as ModelSelectionProfile)}
-              style={{ background: "transparent", border: "none", color: C.textMuted, fontSize: 11, outline: "none", cursor: "pointer", maxWidth: 126 }}
-            >
-              <option value="auto">Auto</option>
-              <option value="light">Leve</option>
-              <option value="balanced">Balanceado</option>
-              <option value="high">Alto</option>
-              <option value="custom">Personalizado</option>
-            </select>
-            <span style={{ flex: 1 }} />
-            <IconButton
-              title={composerOpen ? "Recolher campo de texto" : askText ? "Editar rascunho" : "Escrever pergunta"}
-              aria-expanded={composerOpen}
-              onClick={() => setComposerOpen((open) => !open)}
-            >
-              <Keyboard />
-            </IconButton>
             {!audioReady ? (
               <IconButton
                 title="Configurar microfone"
@@ -1171,7 +1220,6 @@ export function App(): JSX.Element {
                 <Mic />
               </IconButton>
             )}
-            {(composerOpen || pendingAudioId || askText.trim()) && (
               <IconButton
                 title="Enviar (Ctrl+Enter)"
                 className="send-message"
@@ -1180,7 +1228,6 @@ export function App(): JSX.Element {
               >
                 {isSubmitting ? <LoaderCircle className="icon-spin" /> : <ArrowUp />}
               </IconButton>
-            )}
           </div>
         </div>
         </>

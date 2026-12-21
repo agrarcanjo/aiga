@@ -1395,12 +1395,23 @@ function setupIpcHandlers(dependencies) {
     return { opacity };
   });
 
+  let composerExtra = 0;
+  ipcMain.handle("window:composer-height", (_event, value) => {
+    const extra = z.number().int().min(0).max(40).parse(value);
+    const win = getMainWindow?.();
+    if (!win || win.isDestroyed() || extra === composerExtra) return;
+    const [width, height] = win.getSize();
+    win.setSize(width, Math.max(win.getMinimumSize()[1], height + extra - composerExtra));
+    composerExtra = extra;
+  });
+
   ipcMain.handle("window:set-layout", (_event, payload) => {
     const layout = z.enum(["chat", "settings", "expanded"]).parse(payload?.layout ?? "chat");
     const win = (getMainWindow && getMainWindow()) || BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
     if (!win || win.isDestroyed()) {
       return { layout, applied: false };
     }
+    composerExtra = 0;
     const result = applyWindowLayout(win, layout);
     logger.debug("IPC window:set-layout", result);
     return result;

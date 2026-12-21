@@ -102,6 +102,7 @@ contextBridge.exposeInMainWorld("desktopApi", {
   minimizeWindow: () => ipcRenderer.invoke("window:minimize"),
   releaseWindowFocus: () => ipcRenderer.invoke("window:release-focus"),
   setWindowOpacity: (opacity) => ipcRenderer.invoke("window:set-opacity", { opacity }),
+  setComposerHeight: (extra) => ipcRenderer.invoke("window:composer-height", extra),
   setWindowLayout: (layout) => ipcRenderer.invoke("window:set-layout", { layout }),
   listAudioSources: () => ipcRenderer.invoke("audio:sources:list"),
   getDesktopLoopbackSource: () => ipcRenderer.invoke("audio:loopback:desktop-source"),
