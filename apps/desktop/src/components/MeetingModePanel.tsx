@@ -422,7 +422,7 @@ export function MeetingModePanel({
         display: "flex",
         flexDirection: "column",
         gap: expanded ? 16 : 12,
-        padding: "8px 0",
+        padding: meetingSessionId ? "8px 0" : 0,
         flex: 1,
         minHeight: 0,
       }}
@@ -601,7 +601,6 @@ export function MeetingModePanel({
           captureMode={captureMode}
           preflightStatus={preflightStatus}
           onStart={() => void handleStart()}
-          expanded={expanded}
         />
       )}
 
