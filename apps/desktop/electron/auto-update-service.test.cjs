@@ -78,6 +78,24 @@ test("validateAutoUpdateConfig blocks insecure feed URLs", () => {
   assert.equal(result, "Feed URL de auto-update deve usar HTTPS.");
 });
 
+test("Stable sem URL personalizada usa o manifesto oficial latest.yml", async () => {
+  const autoUpdater = createFakeAutoUpdater();
+  const service = createAutoUpdateService({
+    app: { isPackaged: true, getVersion: () => "0.1.1" },
+    settingsStore: createSettingsStore({ enabled: true }),
+    autoUpdater
+  });
+
+  await service.checkForUpdates();
+
+  assert.deepEqual(autoUpdater.feedConfig, {
+    provider: "generic",
+    url: "https://github.com/agrarcanjo/aiga/releases/latest/download/",
+    channel: "latest"
+  });
+  assert.equal(autoUpdater.allowDowngrade, false);
+});
+
 test("normalizeAutoUpdateConfig trims feed URL and constrains channel", () => {
   const config = normalizeAutoUpdateConfig({
     enabled: 1,

@@ -2,7 +2,7 @@
 
 This directory contains static assets used by `electron-builder` during packaging.
 
-## Required files (not committed — generate before release)
+## Optional custom icons
 
 | File | Description |
 |------|-------------|
@@ -18,7 +18,8 @@ Use any of the following tools:
 - **Inkscape**: Export > PNG, then convert with ImageMagick
 - **Online**: https://convertio.co/png-ico/
 
-Place the generated `icon.ico` file in this directory before running `pnpm dist:win`.
+Place a custom `icon.ico` file in this directory and reference it in the build
+configuration if needed. The default pipeline uses the packager's fallback icons.
 
 ## Code signing (Windows)
 

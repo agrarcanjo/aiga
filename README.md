@@ -125,6 +125,8 @@ Guia completo para gerar o `.exe`, instalar e diagnosticar abertura sem janela:
 
 ### Release Windows
 
+O [guia de releases](docs/releases-windows.md) cobre versionamento, GitHub Actions e distribuição do instalador.
+
 - Gerar artefato local para inspeção sem instalador final:
 	- `corepack pnpm pack:win`
 - Gerar instalador NSIS:
@@ -136,14 +138,14 @@ Guia completo para gerar o `.exe`, instalar e diagnosticar abertura sem janela:
 
 ### Rollout de auto-update
 
-- Configurar feed HTTPS e canal no painel `Auto-update seguro`.
+- Em **Configurações → Atualizações**, use Stable com a URL vazia para consultar o GitHub Releases oficial. A URL HTTPS permite configurar um feed próprio.
 - Fluxo recomendado:
 	1. salvar configuracao
 	2. verificar update
 	3. baixar update
 	4. aplicar no restart
 	5. apos reinicio, confirmar saude da versao
-- Se a versao atual nao for aprovada, iniciar rollback pelo mesmo painel.
+- Para o feed oficial, volte a uma versão anterior com o instalador correspondente no GitHub Releases.
 - O fluxo de auto-update so e validavel em build instalada; em dev/unpackaged ele permanece indisponivel por design.
 
 ## Observabilidade local

@@ -16,6 +16,7 @@
     "test:e2e": "corepack pnpm --filter @aiga/desktop test:e2e",
     "pack:win": "corepack pnpm --filter @aiga/desktop pack:win",
     "dist:win": "corepack pnpm --filter @aiga/desktop dist:win",
+    "release:win": "node scripts/release-windows.cjs",
     "dist:win:validation": "corepack pnpm --filter @aiga/desktop dist:win:validation",
     "test:pack:win": "corepack pnpm --filter @aiga/desktop test:pack:win",
     "beta:gates": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/beta/run-beta-gates.ps1",

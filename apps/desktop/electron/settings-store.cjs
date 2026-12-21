@@ -137,7 +137,7 @@ const DEFAULT_SETTINGS = {
     overlayEnabled: false
   },
   autoUpdate: {
-    enabled: false,
+    enabled: true,
     feedUrl: "",
     channel: "stable",
     allowPrerelease: false,
