@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { TranslationLanguageCode, TranslationPrefs } from "@clone-perssua/shared-types";
-import { buildModelOptions } from "../lib/modelOptions";
+import { buildModelOptions, isRealtimeSessionModel, isTranscriptionModel } from "../lib/modelOptions";
 import { ModelCombobox } from "./ModelCombobox";
 import { TranscriptionPacksSettings } from "./TranscriptionPacksSettings";
 
@@ -47,6 +47,7 @@ export function TranslationSettings({
   const [status, setStatus] = useState("");
   const [openaiModels, setOpenaiModels] = useState<string[] | undefined>();
   const [loadingModels, setLoadingModels] = useState(false);
+  const [modelsStatus, setModelsStatus] = useState("");
 
   useEffect(() => {
     void window.desktopApi.getSettings().then((r) => {
@@ -54,17 +55,30 @@ export function TranslationSettings({
         setPrefs(r.settings.translationPrefs);
       }
     });
-    void window.desktopApi.getLlmSettings().then(async (result) => {
-      if (!result.llm.providers.openai.hasApiKey) return;
-      setLoadingModels(true);
-      try {
-        const listed = await window.desktopApi.listLlmProviderModels("openai");
-        if (listed.ok !== false) setOpenaiModels(listed.modelIds);
-      } finally {
-        setLoadingModels(false);
-      }
-    });
+    void refreshModels();
   }, []);
+
+  async function refreshModels(): Promise<void> {
+    setLoadingModels(true);
+    setModelsStatus("");
+    try {
+      const result = await window.desktopApi.getLlmSettings();
+      if (!result.llm.providers.openai.hasApiKey) {
+        setModelsStatus("Salve a chave da API da OpenAI em IA e modelos.");
+        return;
+      }
+      const listed = await window.desktopApi.listLlmProviderModels("openai");
+      if (listed.ok === false) throw new Error(listed.message || "Falha na consulta à OpenAI.");
+      setOpenaiModels(listed.modelIds);
+      const realtimeCount = listed.modelIds.filter(isRealtimeSessionModel).length;
+      const transcriptionCount = listed.modelIds.filter(isTranscriptionModel).length;
+      setModelsStatus(`Opções da conta: ${realtimeCount} para Realtime e ${transcriptionCount} para transcrição.`);
+    } catch (error) {
+      setModelsStatus(error instanceof Error ? error.message : "Falha ao atualizar modelos.");
+    } finally {
+      setLoadingModels(false);
+    }
+  }
 
   async function save(): Promise<void> {
     await window.desktopApi.saveSettings({
@@ -105,11 +119,14 @@ export function TranslationSettings({
           </option>
         ))}
       </select>
+      <button type="button" style={secondaryBtn} disabled={loadingModels} onClick={() => void refreshModels()}>
+        {loadingModels ? "Consultando OpenAI…" : "Atualizar modelos da OpenAI"}
+      </button>
+      {modelsStatus && <span role="status" style={{ color: C.textMuted, fontSize: 12 }}>{modelsStatus}</span>}
       <label style={{ color: C.textMuted, fontSize: 12 }}>Modelo da sessão Realtime</label>
       <p style={{ color: C.textMuted, fontSize: 11, margin: 0, lineHeight: 1.45 }}>
-        A OpenAI exige este modelo na conexão. O exemplo atual é{" "}
-        <code>gpt-realtime-1.5</code>. Quando a conta mudar, pesquise o novo id aqui ou digite-o
-        e escolha “Usar”.
+        Modelo usado para abrir a conexão de áudio ao vivo. Se o modelo desejado não aparecer,
+        digite o ID oficial e escolha “Usar”.
       </p>
       <ModelCombobox
         ariaLabel="Modelo da sessão Realtime"
@@ -119,14 +136,14 @@ export function TranslationSettings({
           ["gpt-realtime-1.5"],
           openaiModels,
           prefs.realtimeModel || "gpt-realtime-1.5",
-          { includeAll: true }
+          isRealtimeSessionModel
         )}
         onChange={(realtimeModel) => setPrefs({ ...prefs, realtimeModel })}
       />
       <label style={{ color: C.textMuted, fontSize: 12 }}>Modelo de transcrição</label>
       <p style={{ color: C.textMuted, fontSize: 11, margin: 0, lineHeight: 1.45 }}>
-        Transforma o áudio em texto. Escolha um modelo de transcrição da conta, como{" "}
-        <code>gpt-4o-mini-transcribe</code> ou o sucessor indicado pela OpenAI.
+        Use um modelo de transcrição compatível com a sessão Realtime. A disponibilidade na conta
+        é confirmada ao iniciar as legendas.
       </p>
       <ModelCombobox
         ariaLabel="Modelo de transcrição"
@@ -136,7 +153,7 @@ export function TranslationSettings({
           ["gpt-4o-mini-transcribe"],
           openaiModels,
           prefs.transcriptionModel || "gpt-4o-mini-transcribe",
-          { includeAll: true }
+          isTranscriptionModel
         )}
         onChange={(transcriptionModel) => setPrefs({ ...prefs, transcriptionModel })}
       />

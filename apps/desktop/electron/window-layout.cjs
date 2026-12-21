@@ -1,8 +1,8 @@
-// Chat vs settings/expanded window dimensions (settings & expanded ~2× chat)
+// Chat vs settings/expanded window dimensions
 
 const CHAT_WINDOW = {
-  width: 520,
-  height: 420,
+  width: 480,
+  height: 320,
   minWidth: 480,
   minHeight: 320
 };

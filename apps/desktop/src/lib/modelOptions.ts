@@ -11,21 +11,26 @@ export function isChatModel(modelId: string): boolean {
   return !NON_CHAT_PATTERN.test(modelId);
 }
 
+export function isTranscriptionModel(modelId: string): boolean {
+  return /(?:^|-)transcribe(?:-|$)/i.test(modelId) && !/-diarize(?:-|$)/i.test(modelId);
+}
+
+export function isRealtimeSessionModel(modelId: string): boolean {
+  return /(?:^|-)realtime(?:-|$)/i.test(modelId) &&
+    !/(?:^|-)(?:transcribe|whisper|translate)(?:-|$)/i.test(modelId);
+}
+
 /**
- * Lista do seletor: modelos de chat da conta (quando buscados) ou o catálogo embutido.
+ * Lista os modelos da conta para o uso indicado, ou usa o catálogo embutido.
  * O modelo salvo sempre aparece, mesmo que não esteja em nenhuma das listas.
  */
 export function buildModelOptions(
   catalogIds: string[],
   fetchedIds: string[] | undefined,
   selectedId: string,
-  selection?: { includeAll?: boolean }
+  matchesUse: (modelId: string) => boolean = isChatModel
 ): ModelOption[] {
-  const source = fetchedIds
-    ? selection?.includeAll
-      ? fetchedIds
-      : fetchedIds.filter(isChatModel)
-    : catalogIds;
+  const source = fetchedIds ? fetchedIds.filter(matchesUse) : catalogIds;
   const ids = [...new Set(source)].sort((a, b) => a.localeCompare(b));
   const options: ModelOption[] = ids.map((id) => ({ id, unverified: false }));
   if (selectedId && !ids.includes(selectedId)) {

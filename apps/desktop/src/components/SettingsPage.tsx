@@ -486,7 +486,7 @@ export function SettingsPage({
             {NAV.find((n) => n.id === tab)?.label}
           </h1>
           <button type="button" style={sb} onClick={onClose}>
-            Voltar ao chat
+            Fechar configurações
           </button>
         </div>
 

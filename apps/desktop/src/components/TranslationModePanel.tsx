@@ -1,3 +1,4 @@
+import { Copy, Download, PanelBottom, PictureInPicture2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   TranslationConnectionState,
@@ -478,7 +479,7 @@ export function TranslationModePanel({
               color: floatingOverlay ? C.accent : C.text,
             }}
           >
-            ⧉
+            {floatingOverlay ? <PanelBottom size={16} /> : <PictureInPicture2 size={16} />}
             <span style={{ fontSize: 11, marginLeft: 6 }}>
               {floatingOverlay ? "Integrado" : "Flutuante"}
             </span>
@@ -495,7 +496,7 @@ export function TranslationModePanel({
           disabled={lines.length === 0}
           style={iconBtn(lines.length === 0)}
         >
-          ⎘
+          <Copy size={16} />
         </button>
         <button
           type="button"
@@ -505,7 +506,7 @@ export function TranslationModePanel({
           disabled={lines.length === 0}
           style={iconBtn(lines.length === 0)}
         >
-          ⬇
+          <Download size={16} />
         </button>
         {copyStatus && <span style={{ color: C.textMuted, fontSize: 11 }}>{copyStatus}</span>}
         {saveStatus && <span style={{ color: C.textMuted, fontSize: 11 }}>{saveStatus}</span>}

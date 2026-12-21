@@ -60,34 +60,27 @@ const PROMPT_PRESETS = [
       "2) Caso contrario, use {{DEFAULT_CODE_LANGUAGE}} (configuracao padrao do app).\n" +
       "3) Se o enunciado exigir linguagem explicita, respeite o enunciado acima de tudo.\n" +
       "Inicie a resposta de codigo com 1 linha informando qual linguagem foi escolhida e por que.\n\n" +
-      "PASSO 1 — Classifique o conteudo (uma categoria principal):\n" +
-      "A) Problema de algoritmo/codigo (LeetCode, HackerRank, Codeforces, entrevista, editor com enunciado)\n" +
-      "B) Questao objetiva (multipla escolha, V/F, quiz)\n" +
-      "C) Questao dissertativa/teorica (prova, forum, documentacao)\n" +
-      "D) Erro tecnico (stack trace, console, build, runtime, IDE)\n" +
-      "E) Interface/UI (layout, UX, produto)\n" +
-      "F) Texto/documento generico (email, chat, slide, planilha)\n" +
-      "G) Outro (descreva em 1 linha)\n\n" +
-      "PASSO 2 — Responda conforme a categoria:\n\n" +
-      "A) ALGORITMO / LEETCODE:\n" +
+      "Comece diretamente pela resposta. Nao exiba a categoria, sua letra ou uma introducao classificando a captura.\n" +
+      "Use internamente a orientacao adequada ao conteudo da imagem.\n\n" +
+      "ALGORITMO / LEETCODE:\n" +
       "- Extraia o enunciado visivel na captura.\n" +
       "- Entregue DUAS solucoes completas na linguagem escolhida (regra acima):\n" +
       "  1) Solucao mais SIMPLES (clareza e corretude primeiro), com comentarios nas decisoes importantes.\n" +
       "  2) Solucao mais EFICIENTE (melhor complexidade pratica), com comentarios nas decisoes importantes.\n" +
       "- Para CADA solucao: complexidade de TEMPO e de ESPACO (Big-O).\n" +
       "- Valide restricoes do enunciado; nao invente casos de teste ocultos.\n\n" +
-      "B) QUESTAO OBJETIVA:\n" +
+      "QUESTAO OBJETIVA:\n" +
       "- Resposta: letra/opcao correta (ou 'incerto' se ilegivel).\n" +
       "- Justificativa precisa em 1-2 frases.\n\n" +
-      "C) QUESTAO DISSERTATIVA/TEORICA:\n" +
+      "QUESTAO DISSERTATIVA/TEORICA:\n" +
       "- Identifique o tema com precisao.\n" +
       "- Resposta objetiva, CORRETA e breve (priorize acerto sobre extensao).\n" +
       "- Maximo 5-8 linhas, salvo pedido contrario no contexto do usuario.\n\n" +
-      "D) ERRO TECNICO:\n" +
+      "ERRO TECNICO:\n" +
       "- Sintoma, causa provavel, correcao em passos.\n\n" +
-      "E) UI/UX:\n" +
+      "UI/UX:\n" +
       "- Achados, riscos, acoes recomendadas (formato curto).\n\n" +
-      "F/G) GENERICO:\n" +
+      "GENERICO:\n" +
       "- O que importa na tela + resposta direta ao pedido implicito do usuario.\n\n" +
       "REGRAS GERAIS:\n" +
       "- Priorize CORRETUDE; declare incerteza se faltar evidencia na imagem.\n" +

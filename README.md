@@ -250,6 +250,8 @@ Variaveis principais:
 - O Auto classifica a atividade localmente, sem uma chamada extra de IA, e seleciona somente modelos
   compatíveis com a modalidade. Screenshots explicitamente identificados como questões AWS usam tier Alto.
 - O modo Personalizado aceita um modelo fixo ou uma atividade predefinida.
+- Para atualizar as opções de IA e Tradução ou os padrões distribuídos com o app, consulte o
+  [guia de manutenção de modelos](docs/atualizacao-de-modelos.md).
 
 ## Modo privacidade local-only
 

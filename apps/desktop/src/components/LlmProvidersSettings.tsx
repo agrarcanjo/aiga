@@ -583,7 +583,7 @@ export function LlmProvidersSettings({
       <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {sectionTitle(
           "3. Cadastro de provedores",
-          "Ative, cole a API key, escolha o modelo padrão e teste a conexão."
+          "Atualize os modelos pela API de cada provedor, escolha o padrão e teste a conexão."
         )}
         {CLOUD_PROVIDERS.map((pid) => {
           const open = expandedProvider === pid;
@@ -610,7 +610,7 @@ export function LlmProvidersSettings({
                 <span style={{ color: C.textMuted, fontSize: 11 }}>
                   {provider.enabled ? "Ativo" : "Desligado"}
                   {" · "}
-                  {provider.hasApiKey ? "chave OK" : "sem chave"}
+                  {provider.hasApiKey ? "chave salva" : "sem chave"}
                   {" · "}
                   {open ? "▾" : "▸"}
                 </span>
@@ -684,9 +684,10 @@ export function LlmProvidersSettings({
                     <button
                       type="button"
                       style={{ ...secondaryBtn, fontSize: 12, flex: 1 }}
+                      disabled={loadingModels[pid]}
                       onClick={() => void refreshModels(pid)}
                     >
-                      Atualizar modelos
+                      {loadingModels[pid] ? "Consultando…" : "Atualizar modelos"}
                     </button>
                   </div>
                   {testStatus[pid] && (

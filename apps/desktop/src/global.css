@@ -37,3 +37,148 @@ html, body, #root {
   scrollbar-width: thin;
   scrollbar-color: #3a3a3a transparent;
 }
+
+.window-header, .window-brand, .window-actions {
+  display: flex;
+  align-items: center;
+}
+
+.window-header {
+  -webkit-app-region: drag;
+  flex: none;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: #1a1a1a;
+  border-bottom: 1px solid #2e2e2e;
+}
+
+.window-brand {
+  gap: 4px;
+  color: #a5a7ff;
+  font-weight: 700;
+  letter-spacing: .06em;
+}
+
+.window-brand svg { color: #747480; }
+
+.window-actions {
+  -webkit-app-region: no-drag;
+  gap: 2px;
+}
+
+.action-divider {
+  width: 1px;
+  height: 17px;
+  margin: 0 5px;
+  background: #3b3b42;
+}
+
+.icon-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #bdbdc8;
+  cursor: pointer;
+  transition: background-color .14s, color .14s;
+}
+
+.icon-button svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.85;
+}
+
+.icon-button:hover:enabled {
+  background: #34343c;
+  color: #fff;
+}
+
+.icon-button:focus-visible {
+  outline: 2px solid #aaabff;
+  outline-offset: 1px;
+}
+
+.icon-button:disabled {
+  opacity: .4;
+  cursor: default;
+}
+
+.icon-button:is([aria-pressed="true"], [aria-expanded="true"]) {
+  color: #b8baff;
+  background: #333358;
+}
+
+.icon-button.send-message:enabled {
+  color: white;
+  background: #6366f1;
+}
+
+.icon-button.send-message:hover:enabled { background: #777af5; }
+.icon-button.window-close:hover:enabled { background: #c73545; }
+
+.ai-indicator {
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid #1a1a1a;
+}
+
+.icon-button.recording-stop {
+  width: auto;
+  padding: 0 7px;
+  gap: 5px;
+  font: 11px monospace;
+  background: #402125;
+  color: #ff9299;
+}
+
+.recording-stop svg { width: 12px; }
+
+@media (max-width: 540px) {
+  .window-actions { gap: 1px; }
+  .window-actions .icon-button { width: 28px; }
+  .action-divider { margin: 0 3px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .icon-spin { animation: icon-rotate 1s linear infinite; }
+}
+
+@keyframes icon-rotate {
+  to { transform: rotate(360deg); }
+}
+
+.chat-composer {
+  padding: 4px 10px;
+  background: #1a1a1a;
+  border-top: 1px solid #2e2e2e;
+}
+
+.chat-composer textarea {
+  display: block;
+  width: 100%;
+  margin: 2px 0 4px;
+  padding: 8px 10px;
+  resize: none;
+  border-radius: 8px;
+  background: #242424;
+  border: 1px solid #444450;
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+}
+
+.chat-composer textarea:focus {
+  outline: 1px solid #9295ed;
+}
