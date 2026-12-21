@@ -23,6 +23,18 @@ $files = @('aiga-capture-helper.exe', 'aiga-capture-compat.dll')
 foreach ($file in $files) { Copy-Item -LiteralPath (Join-Path $build "Release/$file") -Destination $destination -Force }
 Copy-Item -LiteralPath (Join-Path $vendor 'LICENSE.md') -Destination (Join-Path $destination 'DETOURS-LICENSE.md') -Force
 $hashes = @{}
-foreach ($file in $files) { $hashes[$file] = (Get-FileHash -LiteralPath (Join-Path $destination $file) -Algorithm SHA256).Hash.ToLowerInvariant() }
+$sha256 = [System.Security.Cryptography.SHA256]::Create()
+try {
+    foreach ($file in $files) {
+        $stream = [System.IO.File]::OpenRead((Join-Path $destination $file))
+        try {
+            $hashes[$file] = [BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+        } finally {
+            $stream.Dispose()
+        }
+    }
+} finally {
+    $sha256.Dispose()
+}
 @{ protocol = 1; version = '1.0.0'; arch = 'x64'; detours = $revision; sha256 = $hashes } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $destination 'manifest.json') -Encoding utf8
 Write-Output "Native artifacts: $destination"

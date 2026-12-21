@@ -62,8 +62,8 @@ export function AutoUpdateSettings({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <p style={{ color: C.textMuted, fontSize: 12, margin: 0, lineHeight: 1.5 }}>
-        Atualizações automáticas via feed HTTP(S). Em desenvolvimento (não empacotado) algumas ações
-        ficam indisponíveis.
+        Na versão instalada, você pode verificar, baixar e instalar atualizações.
+        Deixe a URL vazia no canal Stable para usar o GitHub Releases oficial.
       </p>
 
       <div
@@ -92,7 +92,7 @@ export function AutoUpdateSettings({
 
       <label style={{ display: "flex", gap: 8, fontSize: 12, color: C.text }}>
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-        Habilitar verificação automática
+        Habilitar atualizações
       </label>
 
       <label style={{ color: C.textMuted, fontSize: 12 }}>URL do feed (HTTPS)</label>

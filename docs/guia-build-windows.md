@@ -78,7 +78,7 @@ corepack pnpm --filter @aiga/desktop exec electron-builder --win --dir --publish
 
 ## Gerar o instalador .exe
 
-Para o instalador com ícone oficial, coloque um ICO válido em `apps/desktop/build/icon.ico` e execute na raiz:
+Para gerar o instalador de distribuição e seu manifesto de atualização, execute na raiz:
 
 ```powershell
 corepack pnpm dist:win
@@ -91,7 +91,7 @@ Set-Location 'C:\develop\branches\aiga\apps\desktop'
 node scripts/build-validation-installer.cjs
 ```
 
-Saída: `apps/desktop/release/0.1.1/AIGA Setup 0.1.1.exe`. A compilação local funciona sem certificado; assinatura de release utiliza a configuração de certificado já prevista no projeto.
+Saída: `apps/desktop/release/<versão>/AIGA-Setup-<versão>-x64.exe`. A compilação local funciona sem certificado. Para publicar no GitHub e configurar assinatura, consulte [Releases do AIGA para Windows](releases-windows.md).
 
 Também existe um comando único, na raiz, que compila a pasta e gera esse instalador de validação:
 

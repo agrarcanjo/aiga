@@ -23,6 +23,7 @@
     "afterSign": "electron/capture-compat-after-sign.cjs",
     "appId": "com.cloneperssua.desktop",
     "productName": "AIGA",
+    "artifactName": "AIGA-Setup-${version}-${arch}.${ext}",
     "copyright": "Copyright © 2025 AIGA",
     "directories": {
       "output": "release/${version}",
@@ -57,7 +58,6 @@
           ]
         }
       ],
-      "icon": "build/icon.ico",
       "signingHashAlgorithms": [
         "sha256"
       ],
@@ -69,12 +69,12 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "AIGA",
-      "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico",
-      "installerHeaderIcon": "build/icon.ico",
       "deleteAppDataOnUninstall": false
     },
-    "publish": null
+    "publish": {
+      "provider": "generic",
+      "url": "https://github.com/agrarcanjo/aiga/releases/latest/download/"
+    }
   },
   "dependencies": {
     "@clone-perssua/shared-types": "workspace:*",
