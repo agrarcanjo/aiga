@@ -143,7 +143,8 @@ export function App(): JSX.Element {
 
   // ── Stealth + LLM + opacity ─────────────────────────────────────────────
   const [stealthEnabled, setStealthEnabled] = useState(true);
-  const [hasLlm, setHasLlm] = useState(false);
+  const [aiStatus, setAiStatus] = useState<"checking" | "connected" | "unavailable">("checking");
+  const settingsRequest = useRef(0);
   const [opacity, setOpacity] = useState(0.8);
   const [opacityOpen, setOpacityOpen] = useState(false);
 
@@ -274,8 +275,11 @@ export function App(): JSX.Element {
   // ── IPC loaders ─────────────────────────────────────────────────────────
 
   async function loadSettings(): Promise<void> {
+    const request = ++settingsRequest.current;
+    setAiStatus("checking");
     try {
       const r = await window.desktopApi.getSettings();
+      if (request !== settingsRequest.current) return;
       const quick = r.settings.quickScreenshotAnalysis !== false;
       quickAnalysisRef.current = quick;
       setQuickAnalysis(quick);
@@ -283,26 +287,27 @@ export function App(): JSX.Element {
       setCaptureShortcut(r.settings.shortcuts.captureScreen);
       setPushToTalkShortcut(r.settings.shortcuts.pushToTalk);
       const llm = await window.desktopApi.getLlmSettings();
+      if (request !== settingsRequest.current) return;
       const configuredProviders = Object.entries(llm.llm.providers)
         .filter(([, provider]) => provider.enabled && provider.hasApiKey);
-      if (configuredProviders.length === 0) {
-        setHasLlm(false);
-      } else {
-        const health = await Promise.all(configuredProviders.map(async ([providerId, provider]) => {
-          try {
-            const result = await window.desktopApi.testLlmProvider({
-              providerId: providerId as "gemini" | "openai" | "anthropic",
-              modelId: provider.defaultModelId,
-            });
-            return result.ok;
-          } catch {
-            return false;
-          }
-        }));
-        setHasLlm(health.some(Boolean));
-      }
       setSelectionProfile(llm.llm.selection.profile);
-    } catch { /* silent */ }
+      const health = await Promise.all(configuredProviders.map(async ([providerId, provider]) => {
+        try {
+          const result = await window.desktopApi.testLlmProvider({
+            providerId: providerId as "gemini" | "openai" | "anthropic",
+            modelId: provider.defaultModelId,
+          });
+          return result.ok;
+        } catch {
+          return false;
+        }
+      }));
+      if (request === settingsRequest.current) {
+        setAiStatus(health.some(Boolean) ? "connected" : "unavailable");
+      }
+    } catch {
+      if (request === settingsRequest.current) setAiStatus("unavailable");
+    }
   }
 
   async function loadScreenshotQueue(): Promise<void> {
@@ -736,14 +741,21 @@ export function App(): JSX.Element {
           </div>
           <div className="window-actions" role="group" aria-label="Controles do AIGA">
             <IconButton
-              title={hasLlm ? "IA e modelos · conexão validada" : "IA e modelos · verificar conexão"}
+              title={aiStatus === "checking" ? "Verificando conexão com a IA…"
+                : aiStatus === "connected" ? "IA e modelos · conexão validada"
+                : "IA e modelos · verificar conexão"}
+              aria-busy={aiStatus === "checking"}
               onClick={() => {
                 setSettingsTab("ia");
                 setSettingsOpen(true);
               }}
             >
               <Sparkles />
-              <span className="ai-indicator" style={{ background: hasLlm ? C.success : C.error }} />
+              <span
+                aria-hidden="true"
+                className={aiStatus === "checking" ? "ai-indicator checking icon-spin" : "ai-indicator"}
+                style={{ background: aiStatus === "connected" ? C.success : aiStatus === "unavailable" ? C.error : undefined }}
+              />
             </IconButton>
             <IconButton
               title={conversationSaveStatus === "saved"

@@ -134,6 +134,18 @@ html, body, #root {
   border: 1.5px solid #1a1a1a;
 }
 
+.ai-indicator.checking {
+  width: 10px;
+  height: 10px;
+  bottom: 2px;
+  right: 2px;
+  background: #1a1a1a;
+  border: 2px solid #555575;
+  border-top-color: #c4c5ff;
+  border-right-color: #c4c5ff;
+  box-shadow: 0 0 0 1px #1a1a1a;
+}
+
 .icon-button.recording-stop {
   width: auto;
   padding: 0 7px;
