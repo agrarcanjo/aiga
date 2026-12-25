@@ -80,6 +80,10 @@ function showExistingWindow() {
 app.on("second-instance", showExistingWindow);
 
 function emitToAllWindows(channel, payload) {
+  if (channel === "translation:insight") {
+    if (mainWindowRef && !mainWindowRef.isDestroyed()) mainWindowRef.webContents.send(channel, payload);
+    return;
+  }
   if (channel === "chat:stream-event" || channel === "capture-compat:result") {
     stealthWindowService?.ensureVisibleOnTop();
   }

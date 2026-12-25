@@ -161,7 +161,9 @@ function createLlmProviderRegistry(dependencies) {
 
     // A tradução local usa o llama-server diretamente. O provider local simulado
     // não pode produzir uma legenda nem servir como fallback de tradução.
-    if (feature === "translation") candidates = candidates.filter(route => route.providerId !== "local");
+    if (feature === "translation" || feature === "liveInsights") {
+      candidates = candidates.filter(route => route.providerId !== "local");
+    }
     if (!candidates.length) {
       throw new Error(
         "Nenhum provedor LLM disponivel. Configure uma API key em Configuracoes > IA e modelos."

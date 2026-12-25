@@ -35,6 +35,7 @@ function setup(overrides = {}) {
   const events = [];
   const scheduled = [];
   const client = createRealtimeSttClient({
+    model: "gpt-4o-mini-transcribe",
     getApiKey: () => "sk-test",
     WebSocketImpl: FakeSocket,
     schedule: (fn, ms) => scheduled.push({ fn, ms }),
@@ -238,4 +239,71 @@ test("MinimalWebSocket talks to a real local upgrade server", async () => {
   } finally {
     server.close();
   }
+});
+
+test("transcrição contínua envia deltas durante fala sem VAD e fecha só após pausa", () => {
+  const { client, sockets, events } = setup({ model: "gpt-live-transcribe", language: "pt" });
+  client.start();
+  const socket = sockets[0];
+  goLive(socket);
+  const input = socket.sent[0].session.audio.input;
+  assert.equal(input.turn_detection, null);
+  assert.deepEqual(input.transcription, { model: "gpt-live-transcribe", languages: ["pt"] });
+  const voice = Buffer.alloc(1920, 8);
+  const silent = Buffer.alloc(1920);
+  const commits = () => socket.sent.filter(event => event.type === "input_audio_buffer.commit").length;
+  for (let n = 0; n < 80; n++) client.sendAudio(silent);
+  assert.equal(socket.sent.length, 1);
+  for (let n = 0; n < 20; n++) client.sendAudio(voice);
+  socket.serverSend({ type: "conversation.item.input_audio_transcription.delta", item_id: "a", delta: "Como" });
+  client.sendAudio(voice);
+  socket.serverSend({ type: "conversation.item.input_audio_transcription.delta", item_id: "a", delta: " funciona" });
+  assert.deepEqual(events.at(-1), ["partial", "a", "Como funciona", 0]);
+  for (let n = 0; n < 8; n++) client.sendAudio(silent);
+  assert.equal(commits(), 0);
+  client.sendAudio(silent);
+  assert.equal(commits(), 1);
+  socket.serverSend({ type: "conversation.item.input_audio_transcription.completed", item_id: "a", transcript: "Como funciona?" });
+  assert.deepEqual(events.at(-1), ["final", "a", "Como funciona?", 0]);
+  for (let n = 0; n < 150; n++) client.sendAudio(voice);
+  assert.equal(commits(), 2);
+  client.stop();
+});
+
+test("Whisper Realtime usa delay baixo e gpt-transcribe usa languages com VAD", () => {
+  const { buildSessionUpdate } = require("./realtime-stt-client.cjs");
+  const input = (model, language) => buildSessionUpdate({ model, language }).session.audio.input;
+  const whisper = input("gpt-realtime-whisper", "en");
+  assert.equal(whisper.turn_detection, null);
+  assert.equal(whisper.transcription.delay, "low");
+  assert.equal(whisper.transcription.language, "en");
+  assert.deepEqual(input("gpt-live-transcribe", "auto").transcription, { model: "gpt-live-transcribe" });
+  assert.equal(input("gpt-transcribe", "en").turn_detection.type, "server_vad");
+  assert.deepEqual(input("gpt-transcribe", "en").transcription.languages, ["en"]);
+});
+
+test("ao encerrar durante a fala, o modo contínuo aguarda o primeiro evento do último trecho", async () => {
+  const { client, sockets, events } = setup({ model: "gpt-live-transcribe" });
+  client.start();
+  const socket = sockets[0];
+  goLive(socket);
+  client.sendAudio(Buffer.alloc(1920, 8));
+  const closing = client.flush();
+  assert.equal(socket.sent.at(-1).type, "input_audio_buffer.commit");
+  socket.serverSend({ type: "input_audio_buffer.committed", item_id: "last" });
+  await closing;
+  assert.deepEqual(events.at(-1), ["speech", "last", 0]);
+  await client.flush();
+  assert.equal(socket.sent.filter(e => e.type === "input_audio_buffer.commit").length, 1);
+  client.stop();
+});
+
+test("modelo contínuo indisponível fecha a conexão e orienta a troca", () => {
+  const { client, sockets, events } = setup({ model: "gpt-live-transcribe" });
+  client.start();
+  sockets[0].serverSend({ type: "session.created" });
+  sockets[0].serverSend({ type: "error", error: { message: "Invalid model" } });
+  assert.equal(sockets[0].closed, true);
+  assert.equal(client.sendAudio(Buffer.alloc(1920, 8)), false);
+  assert.match(events.at(-1)[1], /OpenAI por fala/);
 });

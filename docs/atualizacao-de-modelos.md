@@ -12,8 +12,17 @@ Catálogos oficiais da [API da OpenAI](https://developers.openai.com/api/docs/mo
 ## Tradução ao vivo
 
 1. Salve a chave da OpenAI em **IA e modelos** e clique em **Atualizar modelos da OpenAI** na aba **Tradução**.
-2. Selecione um **modelo de transcrição** compatível, como `gpt-4o-mini-transcribe`. O Live abre o WebSocket com `?intent=transcription` e envia o modelo em `session.audio.input.transcription.model`. A preferência antiga de modelo de conversa Realtime é ignorada.
-3. Salve e inicie uma sessão curta. Confirme a transcrição no idioma de origem e, se habilitada, a tradução. Para transcrever localmente, selecione Whisper. A tradução pode usar Llama local ou a rota de IA na nuvem.
+2. Selecione um **modelo de transcrição** disponível na conta. O Live abre o WebSocket com `?intent=transcription` e envia o modelo em `session.audio.input.transcription.model`. A preferência antiga de modelo de conversa Realtime é ignorada.
+3. Para testar o modo contínuo, fale por vários segundos sem pausa e confira se o original começa a aparecer antes da pausa. Confira a tradução após o primeiro trecho confirmado. Em **Live dinâmico · IA**, teste uma pergunta de tecnologia de cada fonte e uma pessoal. Verifique que os cartões ficam apenas no chat.
+
+| Modelo | Detecção de fala | Idioma explícito |
+| --- | --- | --- |
+| `gpt-live-transcribe` (padrão) | Cliente envia `input_audio_buffer.commit` com `turn_detection: null` na sessão | `languages` |
+| `gpt-realtime-whisper` | Cliente, com `turn_detection: null` e `delay: "low"` | `language` |
+| `gpt-transcribe` | `server_vad` | `languages` |
+| `gpt-4o-mini-transcribe` | `server_vad` | `language` |
+
+Ao incluir um modelo, verifique o contrato de sessão em `electron/realtime-stt-client.cjs`, a segmentação em `electron/live-audio.cjs` e o seletor em `src/components/LiveOptions.tsx`. A tradução e os cartões usam a prioridade de **IA e modelos** na nuvem ou o servidor Llama local. O escopo de perguntas e os limites de contexto estão em `electron/live-insights.cjs`.
 
 Confira os requisitos da [transcrição Realtime](https://developers.openai.com/api/docs/guides/realtime-transcription).
 

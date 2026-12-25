@@ -210,16 +210,27 @@ Na barra principal, abra **Live · Legendas e tradução**. As escolhas ficam sa
 
 A saída do computador segue a saída padrão do sistema operacional. O microfone segue o dispositivo de entrada salvo no AIGA. Use fones para evitar que o microfone capte a outra voz. Em **Ambos**, cada fonte tem seu próprio reconhecimento e contexto. Os medidores indicam se está chegando áudio. Se souber o idioma de cada fonte, selecione-o para melhorar o reconhecimento de falas curtas. Falas com idioma igual ao destino dispensam tradução.
 
-- **OpenAI Realtime** envia áudio para a OpenAI e exibe texto parcial. Configure a chave de API em **IA e modelos**. A sessão do aplicativo Codex não fornece essa chave. Com duas fontes há duas conexões, com possível cobrança por ambas.
-- **Whisper local** usa o modelo instalado em **Configurações → Tradução**. Comece com o modelo base. O reconhecimento ocorre por segmentos, após 360 ms de pausa ou até 3 s de áudio contínuo. O tempo de processamento depende do computador. Se a fila local estiver cheia, o Live avisa quando descarta um trecho.
-- **IA na nuvem** envia o texto e até duas falas anteriores da mesma fonte ao provedor configurado para tradução. O texto traduzido aparece no mesmo balão à medida que o provedor envia a resposta. Se houver falha, o original permanece.
-- **Llama local** usa o servidor do AIGA em 127.0.0.1. É preciso ter o llama-server e um modelo GGUF de instruções instalados (ou definir `LLAMA_SERVER_PATH` e `LLAMA_MODEL_PATH`). Combine com Whisper para manter áudio e texto no dispositivo. A opção **Só original** dispensa o modelo de tradução.
+Em **Transcrever com**, escolha como acompanhar a fala. O texto provisório pode mudar até o reconhecimento terminar.
+
+- **OpenAI contínuo** (`gpt-live-transcribe`) exibe o original enquanto a pessoa fala. O AIGA fecha cada trecho após 360 ms de silêncio ou até 6 s de áudio. É o padrão para novas configurações. Se já usava outra opção, selecione esta no Live.
+- **OpenAI por fala** (`gpt-4o-mini-transcribe`) usa a detecção de pausa do servidor. O texto pode aparecer só depois da pausa. Ambas as opções OpenAI enviam áudio à nuvem e exigem chave de API em **IA e modelos**. A sessão do aplicativo Codex não fornece essa chave. Duas fontes abrem duas conexões, com possível cobrança por ambas.
+- **Whisper local** usa o modelo instalado em **Configurações → Tradução**. Tenta mostrar prévias após 1 e 2 s de fala, se estiver livre. Se uma prévia levar mais de 800 ms, as próximas são desativadas naquele canal durante a sessão. O trecho fecha após 360 ms de pausa ou 3 s de áudio. O Live avisa se a fila estiver cheia e algum trecho for descartado.
+
+A tradução começa quando cada trecho é confirmado. Com **IA na nuvem**, o provedor recebe o texto e até duas falas anteriores da mesma fonte. A tradução aparece no mesmo balão conforme chega. O original permanece se houver falha.
+
+### Live dinâmico · IA
+
+Selecione **Live dinâmico · IA** para obter respostas curtas em português a perguntas de tecnologia. O modo seleciona **Ambos** ao ser ativado. Você pode mudar a captura para uma única fonte. Experimente perguntar “O que faz um load balancer?”. O cartão identifica a fonte da pergunta e aparece apenas no chat principal. As legendas flutuantes, a cópia e o arquivo de texto incluem apenas a conversa e as traduções.
+
+O AIGA verifica as falas confirmadas, descarta perguntas pessoais comuns e evita repetir a mesma consulta por 30 s. A IA recebe cada possível pergunta e até quatro falas recentes das fontes selecionadas, dos últimos 45 s. Ela decide se a pergunta é técnica e pode ser respondida com aquele contexto. O filtro pode errar e trechos pessoais podem chegar ao provedor. A análise pode gerar custos mesmo quando não há cartão. Para desativá-la, selecione **Legendas**.
+
+**Só original** desativa a tradução e mantém os cartões no modo dinâmico. Para processar tudo no dispositivo, combine **Whisper local** com **Llama local** em **IA para texto**. Instale o llama-server e um modelo GGUF de instruções ou defina `LLAMA_SERVER_PATH` e `LLAMA_MODEL_PATH`.
 
 Confirme o aviso de captura apenas quando houver autorização. O botão de janela flutuante abre legendas a partir daquele momento. **Encerrar** interrompe a captura e mantém o texto na tela. Copie ou baixe a conversa antes de sair da aba ou iniciar outra sessão. Para guardar áudio, gerar ata e resumir depois, use **Reunião**. Os dois modos de captura são exclusivos.
 
 ### Medir latência do Live
 
-O rodapé mostra médias recentes em milissegundos. **Parcial** e **Frase** contam desde a detecção de fala até o primeiro texto e o original final, respectivamente. **Tradução** mede o tempo da chamada ao modelo. No Realtime, a detecção chega pelo servidor, portanto essas médias não incluem todo o trajeto desde o microfone.
+O rodapé mostra médias recentes em milissegundos. **Parcial** e **Frase** contam desde a detecção de fala até o primeiro texto e o original final, respectivamente. **Tradução** mede o tempo da chamada ao modelo. Em **OpenAI contínuo** e **Whisper local**, a medição começa no primeiro bloco de voz detectado pelo AIGA. Em **OpenAI por fala**, começa quando o servidor sinaliza a fala.
 
 Em `apps/desktop`, execute `npm test` para conferir os contratos de áudio, isolamento das fontes, modelos e tempos simulados. Para comparar modelos Whisper no mesmo computador, use um trecho de voz autorizado e repita o comando com cada modelo instalado.
 

@@ -6,6 +6,7 @@ export interface LivePreferences {
   liveCapture?: LiveCapture;
   liveEngine?: LiveEngine;
   translateLive?: boolean;
+  liveInsights?: boolean;
   liveTranslator?: "cloud" | "llama";
   microphoneLanguage?: TranslationLanguageCode;
 }
@@ -35,6 +36,14 @@ export interface TranslationSessionStartResponse {
 export interface TranslationSessionStopResponse {
   sessionId: string;
   status: "stopped";
+}
+
+export interface LiveInsightEvent {
+  sessionId: string;
+  itemId: string;
+  source: LiveSource;
+  question: string;
+  answer: string;
 }
 
 export interface TranslationLineEvent {

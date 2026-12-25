@@ -1,8 +1,11 @@
 // Streaming STT na nuvem (OpenAI Realtime, sessao so de transcricao) para legenda ao vivo.
 const { MinimalWebSocket } = require("./minimal-websocket.cjs");
 
+const { createManualTurns } = require("./live-audio.cjs");
+const continuous = model => /^gpt-(live-transcribe|realtime-whisper)(-|$)/.test(model);
+
 const REALTIME_URL = "wss://api.openai.com/v1/realtime";
-const DEFAULT_MODEL = "gpt-4o-mini-transcribe";
+const DEFAULT_MODEL = "gpt-live-transcribe";
 const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000];
 
 function buildRealtimeUrl(baseUrl = REALTIME_URL) {
@@ -17,8 +20,10 @@ function buildRealtimeUrl(baseUrl = REALTIME_URL) {
 function buildSessionUpdate({ model, language }) {
   const transcription = { model };
   if (language && language !== "auto") {
-    transcription.language = language;
+    if (/^gpt-(live-)?transcribe(-|$)/.test(model)) transcription.languages = [language];
+    else transcription.language = language;
   }
+  if (model.startsWith("gpt-realtime-whisper")) transcription.delay = "low";
   return {
     type: "session.update",
     session: {
@@ -27,7 +32,7 @@ function buildSessionUpdate({ model, language }) {
         input: {
           format: { type: "audio/pcm", rate: 24000 },
           transcription,
-          turn_detection: {
+          turn_detection: continuous(model) ? null : {
             type: "server_vad",
             threshold: 0.5,
             prefix_padding_ms: 300,
@@ -69,6 +74,14 @@ function createRealtimeSttClient(options) {
   let nextSeq = 0;
   const items = new Map();
   const waiting = [];
+  function append(frame) {
+    socket.send(JSON.stringify({ type: "input_audio_buffer.append", audio: frame.toString("base64") }));
+  }
+  const turns = continuous(model) ? createManualTurns({
+    now: options.now || Date.now,
+    append,
+    commit: () => socket.send(JSON.stringify({ type: "input_audio_buffer.commit" }))
+  }) : null;
 
   function sendSessionUpdate(ws) {
     if (!ws || configured) return;
@@ -86,6 +99,8 @@ function createRealtimeSttClient(options) {
       item = { seq: nextSeq, text: "" };
       nextSeq += 1;
       items.set(itemId, item);
+      const start = turns?.takeStart();
+      if (start !== undefined) callbacks.onSpeechStarted(itemId, item.seq, start);
     }
     return item;
   }
@@ -147,10 +162,16 @@ function createRealtimeSttClient(options) {
         callbacks.onError(new Error(event.error?.message || "Falha ao transcrever trecho."));
         return;
       }
-      case "error":
-        if (!ready) setStatus("error");
-        callbacks.onError(new Error(event.error?.message || "Erro no streaming de transcricao."));
+      case "error": {
+        const reason = event.error?.message || "Erro na transcrição.";
+        const hint = !ready && turns ? " Se o modelo estiver indisponível, selecione OpenAI por fala." : "";
+        if (!ready) {
+          stop();
+          setStatus("error");
+        }
+        callbacks.onError(new Error(reason + hint));
         return;
+      }
       default:
         return;
     }
@@ -202,6 +223,7 @@ function createRealtimeSttClient(options) {
     }
     const delay = RECONNECT_DELAYS_MS[attempts];
     attempts += 1;
+    turns?.reset();
     items.clear();
     setStatus("reconnecting");
     logger.info("Realtime STT reconnecting", { code, attempt: attempts, delay });
@@ -215,6 +237,7 @@ function createRealtimeSttClient(options) {
     active = true;
     attempts = 0;
     nextSeq = 0;
+    turns?.reset();
     items.clear();
     connect();
   }
@@ -227,9 +250,10 @@ function createRealtimeSttClient(options) {
       waiting.push(pcmBuffer);
       return false;
     }
-    const audio = Buffer.from(pcmBuffer).toString("base64");
     try {
-      socket.send(JSON.stringify({ type: "input_audio_buffer.append", audio }));
+      const frame = Buffer.isBuffer(pcmBuffer) ? pcmBuffer : Buffer.from(pcmBuffer);
+      if (turns) turns.push(frame);
+      else append(frame);
       return true;
     } catch {
       return false;
@@ -240,6 +264,7 @@ function createRealtimeSttClient(options) {
     active = false;
     waiting.length = 0;
     ready = false;
+    turns?.reset();
     items.clear();
     const ws = socket;
     socket = null;
@@ -259,9 +284,21 @@ function createRealtimeSttClient(options) {
     sendAudio,
     async flush() {
       if (!active || !ready) return;
-      // Fecha a última fala pelo VAD, sem forçar commit de um buffer vazio.
-      sendAudio(Buffer.alloc(48000 * 0.4));
-      await new Promise(resolve => setTimeout(resolve, 400));
+      if (!turns) {
+        // Deixa o VAD do servidor encerrar a última fala.
+        sendAudio(Buffer.alloc(48000 * 0.4));
+        await new Promise(resolve => setTimeout(resolve, 400));
+        return;
+      }
+      turns.finish();
+      // O canal só consegue aguardar a conclusão depois de receber um item_id.
+      const deadline = Date.now() + 2000;
+      while (ready && turns.awaitingFirstEvent() && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      if (ready && turns.awaitingFirstEvent()) {
+        callbacks.onError(new Error("A OpenAI não confirmou o último trecho de áudio a tempo."));
+      }
     },
     isReady: () => ready
   };

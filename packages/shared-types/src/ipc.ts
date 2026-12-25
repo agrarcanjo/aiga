@@ -29,6 +29,7 @@ import type {
   TokenUsageThresholdEvent
 } from "./meeting";
 import type {
+  LiveInsightEvent,
   TranslationLineEvent,
   TranslationPartialEvent,
   TranslationPrefs,
@@ -60,6 +61,7 @@ export type {
   MeetingActiveDismissResponse,
   MeetingPrefs,
   TeamMemoryListResponse,
+  LiveInsightEvent,
   TranslationLineEvent,
   TranslationPartialEvent,
   TranslationPrefs,
@@ -946,6 +948,7 @@ export interface DesktopApi {
   getTranslationSessionStatus(): Promise<TranslationSessionStatusResponse>;
   /** PCM16 mono, 24 kHz Realtime ou 16 kHz Whisper. */
   sendTranslationAudioFrame(buffer: ArrayBuffer, source?: "microphone" | "system_loopback", sessionId?: string): void;
+  onLiveInsight(listener: (payload: LiveInsightEvent) => void): () => void;
   onTranslationPartial(listener: (payload: TranslationPartialEvent) => void): () => void;
   setTranslationOverlayVisible(payload: { visible: boolean }): Promise<{ visible: boolean }>;
   getTranslationOverlayVisible(): Promise<{ visible: boolean }>;

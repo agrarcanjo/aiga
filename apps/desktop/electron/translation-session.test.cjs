@@ -74,7 +74,7 @@ test("uses the saved source language and defaults to English", () => {
   session.start({ targetLanguage: "pt", consentAccepted: true });
   assert.equal(getClient().options.language, "auto");
   assert.equal(getClient().options.sessionModel, undefined);
-  assert.equal(getClient().options.model, "gpt-4o-mini-transcribe");
+  assert.equal(getClient().options.model, "gpt-live-transcribe");
   session.stop();
 
   const spanish = setup({
@@ -357,4 +357,152 @@ test("o primeiro trecho de tradução aparece antes de o LLM terminar", async ()
   pendingTranslations[0].resolve("Bom dia");
   await flush();
   assert.equal(events.at(-1)[1].translatedText, "Bom dia");
+});
+
+test("Whisper exibe prévia antes de 3 segundos e ignora a hipótese atrasada", async () => {
+  const preview = deferred();
+  let calls = 0;
+  const manager = localRuntime([]);
+  manager.transcribeChunk = async () => {
+    calls++;
+    if (calls === 2) return preview.promise;
+    return { text: calls === 1 ? "Como" : "Como funciona um banco de dados?" };
+  };
+  const { session, events, advance } = setup({ whisperCliManager: manager });
+  session.start({ consentAccepted: true, liveEngine: "whisper", translateLive: false });
+  const send = () => {
+    for (let i = 0; i < 25; i++) {
+      session.ingestAudioFrame(Buffer.alloc(1280, 8));
+      advance(40);
+    }
+  };
+  send();
+  await flush();
+  assert.equal(events[0][0], "translation:partial");
+  assert.equal(events[0][1].text, "Como");
+  assert.equal(session.getStatus().firstPartialMs, 1000);
+  send();
+  send();
+  await flush();
+  preview.resolve({ text: "Obsoleto" });
+  await flush();
+  assert.equal(events.length, 2);
+  assert.equal(events[1][0], "translation:line");
+  assert.equal(events[0][1].itemId, events[1][1].itemId);
+  session.stop();
+});
+
+test("Live dinâmico combina contexto das duas fontes e evita consultas pessoais e repetidas", async () => {
+  const clients = [];
+  const { session, pendingTranslations: calls, events } = setup({
+    createSttClient(options) {
+      clients.push(options);
+      return { start() {}, stop() {} };
+    }
+  });
+  const { sessionId } = session.start({ consentAccepted: true, liveInsights: true,
+    translateLive: false, liveCapture: "both" });
+  const [system, mic] = clients;
+  system.onFinal("a", "Quantos anos você tem?", 0);
+  mic.onFinal("a", "Como você se chama?", 0);
+  system.onFinal("b", "Estamos migrando para AWS.", 1);
+  mic.onPartial("b", "O que faz um", 1);
+  assert.equal(calls.length, 0);
+  mic.onFinal("b", "O que faz um load balancer?", 1);
+  system.onFinal("c", "O que faz um load balancer?", 2);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].input.feature, "liveInsights");
+  assert.match(calls[0].input.ask, /migrando para AWS/);
+  assert.doesNotMatch(calls[0].input.ask, /Quantos anos|se chama/);
+  system.onFinal("d", "Qual a melhor estratégia para utilizar um Lambda Server?", 3);
+  assert.equal(calls.length, 2);
+  assert.equal(session.getStatus().linesEmitted, 6);
+  calls[0].resolve(JSON.stringify({ tecnica: true, resposta: "Distribui as requisições." }));
+  calls[1].resolve(JSON.stringify({ tecnica: true, resposta: "Dimensione a concorrência." }));
+  await session.finish();
+  const cards = events.filter(([event]) => event === "translation:insight").map(([, card]) => card);
+  assert.deepEqual(cards.map(card => card.source), ["microphone", "system_loopback"]);
+  assert.equal(cards[0].sessionId, sessionId);
+  assert.equal(cards[0].answer, "Distribui as requisições.");
+});
+
+test("Live comum não pergunta à IA. Live dinâmico ignora assuntos fora do tema e sessões antigas", async () => {
+  const { session, pendingTranslations: calls, events, getClient } = setup();
+  const prefs = { consentAccepted: true, translateLive: false };
+  session.start(prefs);
+  getClient().options.onFinal("x", "O que é uma API Gateway?", 0);
+  assert.equal(calls.length, 0);
+  session.stop();
+  session.start({ ...prefs, liveInsights: true });
+  getClient().options.onFinal("a", "Qual a capital da Itália?", 0);
+  calls[0].resolve("IGNORAR");
+  await flush();
+  getClient().options.onFinal("b", "O que é uma API Gateway?", 1);
+  session.stop();
+  session.start(prefs);
+  calls[1].resolve('{"tecnica":true,"resposta":"Resposta atrasada"}');
+  await flush();
+  assert.ok(!events.some(([type]) => type === "translation:insight"));
+  session.stop();
+});
+
+test("insights de áudio local não enviam contexto à nuvem se a política bloquear", () => {
+  const { session } = setup({ whisperCliManager: localRuntime([]), getEffectiveFlags: () => ({ forceLocalOnly: true }) });
+  assert.throws(() => session.start({ consentAccepted: true, liveEngine: "whisper", translateLive: false,
+    liveInsights: true, liveTranslator: "cloud" }), /nuvem/);
+  assert.equal(session.isActive(), false);
+});
+
+test("Live dinâmico só original usa Llama local para a pergunta sem enviar dados à nuvem", async t => {
+  const http = require("node:http");
+  let body = "";
+  const server = http.createServer((req, res) => {
+    req.on("data", chunk => { body += chunk; });
+    req.on("end", () => res.end(JSON.stringify({
+      choices: [{ message: { content: '{"tecnica":true,"resposta":"É um ponto de entrada para APIs."}' } }]
+    })));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const { session, events, pendingTranslations } = setup({
+    getEffectiveFlags: () => ({ forceLocalOnly: true }),
+    whisperCliManager: {
+      ...localRuntime([]), transcribeChunk: async () => ({ text: "O que é um API Gateway?" })
+    },
+    llamaServerManager: {
+      getStatus: () => ({ binaryPath: "llama-server", modelPath: "local.gguf" }),
+      ensureStarted: async () => ({ state: "running", port: server.address().port })
+    }
+  });
+  session.start({ consentAccepted: true, liveEngine: "whisper", liveTranslator: "llama",
+    translateLive: false, liveInsights: true });
+  assert.equal(session.getStatus().useCloud, false);
+  session.ingestAudioFrame(Buffer.alloc(1280, 8));
+  await session.finish();
+  assert.match(JSON.parse(body).messages[0].content, /API Gateway/);
+  assert.equal(events.at(-1)[0], "translation:insight");
+  assert.equal(events.at(-1)[1].answer, "É um ponto de entrada para APIs.");
+  assert.equal(pendingTranslations.length, 0);
+});
+
+test("pergunta dividida usa só contexto recente e falha na IA preserva as legendas", async () => {
+  const { session, events, pendingTranslations: calls, getClient, advance } = setup();
+  session.start({ consentAccepted: true, translateLive: false, liveInsights: true });
+  const { onFinal } = getClient().options;
+  onFinal("a", "Estamos usando Azure.", 0);
+  advance(46000);
+  onFinal("b", "Tenho 27 anos.", 1);
+  onFinal("c", "O que faz um", 2);
+  assert.equal(calls.length, 0);
+  onFinal("d", "API Gateway", 3);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].input.ask, /O que faz um/);
+  assert.doesNotMatch(calls[0].input.ask, /Azure|27 anos/);
+  calls[0].resolve("resposta fora do formato");
+  await flush();
+  assert.equal(events.at(-1)[1].code, "LIVE_INSIGHTS_FAILED");
+  onFinal("e", "Vamos continuar.", 4);
+  assert.equal(events.at(-1)[1].originalText, "Vamos continuar.");
+  assert.equal(events.some(([event]) => event === "translation:insight"), false);
+  session.stop();
 });

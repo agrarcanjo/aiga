@@ -21,3 +21,11 @@
 .live-translation { border-top:1px solid #ffffff20; margin-top:4px; padding-top:4px; color:#d0d4fc }
 .live-panel footer label { display:flex; align-items:center; gap:4px }
 .live-panel meter { width:36px; height:9px }
+.live-modes { display: flex; gap: 4px; padding: 3px; border-radius: 9px; background: #17171f; }
+.live-modes button { flex: 1; background: transparent; color: #bcbcca; border: 1px solid transparent; padding: 5px; border-radius: 6px; font: 600 12px system-ui; cursor: pointer; }
+.live-modes button[aria-pressed=true] { color: white; background: #383461; border-color: #746adc; }
+.live-notice { font-size: 11px; line-height: 1.45; }
+.live-captions .live-insight { max-width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 10px; border: 1px solid #51487b; background: #201f33; }
+.live-insight strong { color: #bcb4ff; display: flex; align-items: center; gap: 5px; }
+.live-insight small { display: block; color: #b7b7c9; margin: 4px 0; }
+.live-panel:has(.live-modes) { gap: 6px; flex: none; }

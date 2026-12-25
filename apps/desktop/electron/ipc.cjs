@@ -90,6 +90,7 @@ const liveOptions = {
   liveCapture: z.enum(["system_loopback", "microphone", "both"]).optional(),
   liveEngine: z.enum(["realtime", "whisper"]).optional(),
   translateLive: z.boolean().optional(),
+  liveInsights: z.boolean().optional(),
   liveTranslator: z.enum(["cloud", "llama"]).optional(),
   microphoneLanguage: z.enum(["auto", "pt", "en", "es", "fr", "de", "it"]).optional(),
   sourceLanguage: z.enum(["auto", "pt", "en", "es", "fr", "de", "it"]).optional(),

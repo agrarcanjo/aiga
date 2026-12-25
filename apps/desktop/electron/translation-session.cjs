@@ -1,6 +1,7 @@
+const { createLiveInsights } = require("./live-insights.cjs");
 const { createLiveWhisper } = require("./live-whisper.cjs");
 const { createLocalTranslator } = require("./live-llama.cjs");
-const { createRealtimeSttClient } = require("./realtime-stt-client.cjs");
+const { createRealtimeSttClient, DEFAULT_MODEL } = require("./realtime-stt-client.cjs");
 
 const DEFAULT_SOURCE_LANGUAGE = "en";
 const STT_PROVIDER = "openai-realtime";
@@ -284,10 +285,10 @@ function createChannel(dependencies) {
     });
   }
 
-  function handleSpeechStarted(current, itemId, seq) {
+  function handleSpeechStarted(current, itemId, seq, startedAt = now()) {
     const item = itemState(current, itemId, seq);
     if (item.speechStartedAt === null) {
-      item.speechStartedAt = now();
+      item.speechStartedAt = startedAt;
     }
   }
 
@@ -320,6 +321,7 @@ function createChannel(dependencies) {
     }
 
     pushMetric(current.sttFinalSamples, sttFinalMs);
+    dependencies.onTranscript?.(itemId, text);
     const job = { itemId, seq, text, sttFinalMs, startedAt: item.speechStartedAt ?? at,
       context: current.recentOriginals.slice(-CONTEXT_LINES) };
     if (!current.translate) {
@@ -428,13 +430,14 @@ function createChannel(dependencies) {
     const clientOptions = {
       logger,
       language: sourceLanguage,
-      model: prefs.transcriptionModel || "gpt-4o-mini-transcribe",
+      model: prefs.transcriptionModel || DEFAULT_MODEL,
+      now,
       getApiKey: getOpenAiApiKey,
       onStatus: (state) => {
         if (session === current) handleStatus(current, state);
       },
-      onSpeechStarted: (itemId, seq) => {
-        if (session === current) handleSpeechStarted(current, itemId, seq);
+      onSpeechStarted: (itemId, seq, startedAt) => {
+        if (session === current) handleSpeechStarted(current, itemId, seq, startedAt);
       },
       onPartial: (itemId, text, seq) => {
         if (session === current) handlePartial(current, itemId, text, seq);
@@ -558,6 +561,7 @@ function createTranslationSession(dependencies) {
   const channels = new Map();
   let sessionId;
   let captureMode;
+  let insights;
 
   function start(payload) {
     if (channels.size) throw new Error("Live já ativo.");
@@ -576,13 +580,17 @@ function createTranslationSession(dependencies) {
       ? options.microphoneLanguage || options.sourceLanguage : options.sourceLanguage;
     const needsTranslation = options.translateLive !== false &&
       sources.some(source => normalizeLanguage(languageFor(source), DEFAULT_SOURCE_LANGUAGE) !== (options.targetLanguage || "pt"));
-    const localTranslate = needsTranslation && options.liveTranslator === "llama"
+    const needsTextAI = needsTranslation || options.liveInsights === true;
+    const localTranslate = needsTextAI && options.liveTranslator === "llama"
       ? createLocalTranslator(dependencies.llamaServerManager) : undefined;
-    const useCloud = options.liveEngine !== "whisper" || (needsTranslation && !localTranslate);
+    const useCloud = options.liveEngine !== "whisper" || (needsTextAI && !localTranslate);
+    insights = options.liveInsights ? createLiveInsights(dependencies, sessionId, localTranslate) : undefined;
     let started;
     try {
       for (const source of sources) {
+        const scopedId = id => sources.length > 1 && id ? source + ":" + id : id;
         const channel = createChannel({
+          onTranscript: (id, text) => insights?.observe(source, scopedId(id), text),
           ...dependencies,
           localTranslate,
           primary: !started,
@@ -590,7 +598,7 @@ function createTranslationSession(dependencies) {
           audioCaptureMeter: started ? undefined : dependencies.audioCaptureMeter,
           translationOverlayWindow: started ? undefined : dependencies.translationOverlayWindow,
           emitRendererEvent(event, data) {
-            const itemId = sources.length > 1 && data.itemId ? source + ":" + data.itemId : data.itemId;
+            const itemId = scopedId(data.itemId);
             dependencies.emitRendererEvent(event, { ...data, source, itemId });
           }
         });
@@ -605,6 +613,8 @@ function createTranslationSession(dependencies) {
   }
 
   function stop() {
+    insights?.stop();
+    insights = undefined;
     for (const channel of channels.values()) channel.stop();
     channels.clear();
     return { sessionId, status: "stopped" };
@@ -630,6 +640,7 @@ function createTranslationSession(dependencies) {
       const id = sessionId;
       try {
         await Promise.all([...channels.values()].map(channel => channel.flush()));
+        if (id === sessionId) await insights?.drain();
       } finally {
         if (id === sessionId) stop();
       }

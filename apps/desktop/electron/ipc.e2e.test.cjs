@@ -631,7 +631,7 @@ test("Live preserva as preferências de canais, idiomas, tradução e modelos no
   const harness = createHarness();
   harness.dependencies.settingsStore.savePartial = values => values;
   const translationPrefs = {
-    liveCapture: "both", liveEngine: "whisper", liveTranslator: "llama", translateLive: true,
+    liveCapture: "both", liveEngine: "whisper", liveTranslator: "llama", translateLive: true, liveInsights: true,
     sourceLanguage: "en", microphoneLanguage: "auto", targetLanguage: "pt",
     transcriptionModel: "gpt-4o-mini-transcribe", realtimeModel: "gpt-realtime-1.5",
     overlayFontSize: 14, overlayOpacity: 0.9, historyLines: 8

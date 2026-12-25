@@ -17,7 +17,7 @@ export function TranslationModePanel(): JSX.Element {
   const [status, setStatus] = useState<TranslationSessionStatusResponse>();
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  const { rows, clear } = useCaptions();
+  const { rows, clear } = useCaptions(undefined, !!prefs?.liveInsights);
   const captures = useRef<ChunkedCaptureController[]>([]);
   const meters = useRef<Partial<Record<LiveSource, HTMLMeterElement | null>>>({});
   const current = useRef<string>();
@@ -88,13 +88,16 @@ export function TranslationModePanel(): JSX.Element {
       liveCapture: prefs.liveCapture ?? "system_loopback",
       liveEngine: prefs.liveEngine ?? "realtime",
       translateLive: !!prefs.translateLive,
+      liveInsights: !!prefs.liveInsights,
       liveTranslator: prefs.liveTranslator ?? "cloud",
       sourceLanguage: prefs.sourceLanguage,
       microphoneLanguage: prefs.microphoneLanguage ?? "auto",
       targetLanguage: prefs.targetLanguage,
     };
     try {
-      const { settings } = await window.desktopApi.saveSettings({ translationPrefs: options });
+      const { settings } = await window.desktopApi.saveSettings({
+        translationPrefs: { ...options, transcriptionModel: prefs.transcriptionModel || "gpt-live-transcribe" },
+      });
       if (!mounted.current) return;
       const { sessionId } = await window.desktopApi.startTranslationSession({
         ...options, consentAccepted: true, consentTextVersion: consent.version,
@@ -146,15 +149,19 @@ export function TranslationModePanel(): JSX.Element {
     {error && <div role="alert">{error}</div>}
     {phase === "setup" ? prefs && consent && <>
       <LiveOptions prefs={prefs} onChange={setPrefs} />
-      <div>{local ? "Áudio local por trechos." : "Áudio enviado à OpenAI."}
-        {prefs.translateLive && (prefs.liveTranslator === "llama" ? " Tradução local." : " Texto enviado à IA na nuvem.")}</div>
+      <div className="live-notice">
+        {prefs.liveInsights && <div>Cartões no chat para perguntas de tecnologia das fontes selecionadas.</div>}
+        {local ? "Áudio local." : "Áudio enviado à OpenAI."}
+        {(prefs.translateLive || prefs.liveInsights) && (prefs.liveTranslator === "llama" ? " Texto local." : " Texto e contexto na nuvem.")}
+      </div>
       <details><summary>Aviso de captura e privacidade</summary>
+        {prefs.liveInsights && <p>A IA recebe a possível pergunta e até quatro falas recentes. As respostas ficam apenas no chat, fora das legendas flutuantes e do arquivo exportado.</p>}
         <div style={{ whiteSpace: "pre-wrap" }}>{consent.text}</div>
       </details>
       <button className="live-primary" onClick={start}>Concordo e inicio o Live</button>
     </> : phase === "starting" ? <span role="status">Abrindo canais de áudio…</span> : <>
       <header>
-        <b role="status">{ended ? "Live encerrado" : phase === "closing" ? "Finalizando…" : connectionLabels[status?.connection ?? "connecting"]}</b>
+        <b role="status">{ended ? "Live encerrado" : phase === "closing" ? "Finalizando…" : status?.connection === "live" && prefs?.liveInsights ? "Live dinâmico" : connectionLabels[status?.connection ?? "connecting"]}</b>
         <button disabled={!rows.length} aria-label="Copiar conversa" data-tip="Copiar conversa" onClick={() =>
           void navigator.clipboard.writeText(transcript(rows)).then(() => {
             setCopied(true);

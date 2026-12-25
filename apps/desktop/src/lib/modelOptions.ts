@@ -16,7 +16,8 @@ export function isChatModel(modelId: string): boolean {
 }
 
 export function isTranscriptionModel(modelId: string): boolean {
-  return /(?:^|-)transcribe(?:-|$)/i.test(modelId) && !/-diarize(?:-|$)/i.test(modelId);
+  return /^gpt-realtime-whisper(?:-|$)/.test(modelId) ||
+    /(?:^|-)transcribe(?:-|$)/i.test(modelId) && !/-diarize(?:-|$)/i.test(modelId);
 }
 
 /**

@@ -29,7 +29,7 @@ export function TranslationSettings({
     overlayFontSize: 14,
     overlayOpacity: 0.92,
     historyLines: 8,
-    transcriptionModel: "gpt-4o-mini-transcribe",
+    transcriptionModel: "gpt-live-transcribe",
     overlayEnabled: false,
   });
   const [status, setStatus] = useState("");
@@ -83,17 +83,17 @@ export function TranslationSettings({
       {modelsStatus && <span role="status" style={{ color: C.textMuted, fontSize: 12 }}>{modelsStatus}</span>}
       <label style={{ color: C.textMuted, fontSize: 12 }}>Modelo de transcrição</label>
       <p style={{ color: C.textMuted, fontSize: 11, margin: 0, lineHeight: 1.45 }}>
-        Use um modelo de transcrição compatível com a sessão Realtime. A disponibilidade na conta
-        é confirmada ao iniciar as legendas.
+        Para acompanhar a fala sem esperar uma pausa, use gpt-live-transcribe. Se ele não estiver
+        disponível na sua conta, escolha OpenAI por fala ou Whisper local no Live.
       </p>
       <ModelCombobox
         ariaLabel="Modelo de transcrição"
-        value={prefs.transcriptionModel || "gpt-4o-mini-transcribe"}
+        value={prefs.transcriptionModel || "gpt-live-transcribe"}
         loading={loadingModels}
         options={buildModelOptions(
-          ["gpt-4o-mini-transcribe"],
+          ["gpt-live-transcribe", "gpt-realtime-whisper", "gpt-4o-mini-transcribe"],
           openaiModels,
-          prefs.transcriptionModel || "gpt-4o-mini-transcribe",
+          prefs.transcriptionModel || "gpt-live-transcribe",
           isTranscriptionModel
         )}
         onChange={(transcriptionModel) => setPrefs({ ...prefs, transcriptionModel })}
