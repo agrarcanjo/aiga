@@ -428,7 +428,6 @@ function createChannel(dependencies) {
     const clientOptions = {
       logger,
       language: sourceLanguage,
-      sessionModel: prefs.realtimeModel || "gpt-realtime-1.5",
       model: prefs.transcriptionModel || "gpt-4o-mini-transcribe",
       getApiKey: getOpenAiApiKey,
       onStatus: (state) => {

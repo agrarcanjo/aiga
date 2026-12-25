@@ -132,7 +132,6 @@ const DEFAULT_SETTINGS = {
     overlayFontSize: 14,
     overlayOpacity: 0.92,
     historyLines: 8,
-    realtimeModel: "gpt-realtime-1.5",
     transcriptionModel: "gpt-4o-mini-transcribe",
     overlayEnabled: false
   },

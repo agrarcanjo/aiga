@@ -5,7 +5,6 @@ import {
   customModelCandidate,
   filterModelOptions,
   isChatModel,
-  isRealtimeSessionModel,
   isTranscriptionModel,
   matchRanges,
 } from "./modelOptions.ts";
@@ -70,7 +69,7 @@ test("isChatModel descarta modelos de mídia, voz, robótica e agentes", () => {
   }
 });
 
-test("legendas separam modelos de conexão e de transcrição e preservam a preferência salva", () => {
+test("legendas excluem modelos de conversa Realtime do seletor de transcrição", () => {
   const fetched = [
     "gpt-5.6-terra",
     "gpt-realtime-2",
@@ -79,14 +78,6 @@ test("legendas separam modelos de conexão e de transcrição e preservam a pref
     "gpt-4o-transcribe-diarize",
     "whisper-1",
   ];
-  assert.deepEqual(
-    buildModelOptions([], fetched, "gpt-realtime-1.5", isRealtimeSessionModel),
-    [
-      { id: "gpt-realtime-1.5", unverified: true },
-      { id: "gpt-4o-realtime-preview", unverified: false },
-      { id: "gpt-realtime-2", unverified: false },
-    ]
-  );
   assert.deepEqual(
     ids(buildModelOptions([], fetched, "", isTranscriptionModel)),
     ["gpt-4o-mini-transcribe-2026-01-01"]

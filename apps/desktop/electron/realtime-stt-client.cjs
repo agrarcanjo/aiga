@@ -2,13 +2,14 @@
 const { MinimalWebSocket } = require("./minimal-websocket.cjs");
 
 const REALTIME_URL = "wss://api.openai.com/v1/realtime";
-const DEFAULT_SESSION_MODEL = "gpt-realtime-1.5";
 const DEFAULT_MODEL = "gpt-4o-mini-transcribe";
 const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000];
 
-function buildRealtimeUrl(sessionModel, baseUrl = REALTIME_URL) {
+function buildRealtimeUrl(baseUrl = REALTIME_URL) {
   const url = new URL(baseUrl);
-  url.searchParams.set("model", sessionModel || DEFAULT_SESSION_MODEL);
+  // O tipo da sessão é definido no handshake. O modelo de STT vai no session.update.
+  url.searchParams.delete("model");
+  url.searchParams.set("intent", "transcription");
   return url.toString();
 }
 
@@ -49,8 +50,7 @@ function createRealtimeSttClient(options) {
   const getApiKey = options.getApiKey;
   const WebSocketImpl = options.WebSocketImpl || MinimalWebSocket;
   const schedule = options.schedule || ((fn, ms) => setTimeout(fn, ms));
-  const sessionModel = options.sessionModel || DEFAULT_SESSION_MODEL;
-  const url = options.url || buildRealtimeUrl(sessionModel);
+  const url = buildRealtimeUrl(options.url);
   const model = options.model || DEFAULT_MODEL;
   const language = options.language || "en";
   const callbacks = {
@@ -100,10 +100,17 @@ function createRealtimeSttClient(options) {
     switch (event.type) {
       case "session.created":
       case "transcription_session.created":
+        if (event.session?.type && event.session.type !== "transcription") {
+          stop();
+          setStatus("error");
+          callbacks.onError(new Error("A OpenAI abriu uma sessão incompatível com as legendas. Encerre o Live e tente novamente."));
+          return;
+        }
         sendSessionUpdate(socket);
         return;
       case "session.updated":
       case "transcription_session.updated":
+        if (!configured) return;
         ready = true;
         attempts = 0;
         setStatus("live");
@@ -166,9 +173,6 @@ function createRealtimeSttClient(options) {
       }
     });
     socket = ws;
-    ws.on("open", () => {
-      if (socket === ws) sendSessionUpdate(ws);
-    });
     ws.on("message", (raw) => {
       if (socket === ws) handleMessage(raw);
     });
@@ -268,7 +272,6 @@ module.exports = {
   buildSessionUpdate,
   buildRealtimeUrl,
   REALTIME_URL,
-  DEFAULT_SESSION_MODEL,
   DEFAULT_MODEL,
   RECONNECT_DELAYS_MS
 };

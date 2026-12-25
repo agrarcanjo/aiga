@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { TranslationPrefs } from "@clone-perssua/shared-types";
-import { buildModelOptions, isRealtimeSessionModel, isTranscriptionModel } from "../lib/modelOptions";
+import { buildModelOptions, isTranscriptionModel } from "../lib/modelOptions";
 import { LiveOptions } from "./LiveOptions";
 import { ModelCombobox } from "./ModelCombobox";
 import { TranscriptionPacksSettings } from "./TranscriptionPacksSettings";
@@ -29,7 +29,6 @@ export function TranslationSettings({
     overlayFontSize: 14,
     overlayOpacity: 0.92,
     historyLines: 8,
-    realtimeModel: "gpt-realtime-1.5",
     transcriptionModel: "gpt-4o-mini-transcribe",
     overlayEnabled: false,
   });
@@ -59,9 +58,8 @@ export function TranslationSettings({
       const listed = await window.desktopApi.listLlmProviderModels("openai");
       if (listed.ok === false) throw new Error(listed.message || "Falha na consulta à OpenAI.");
       setOpenaiModels(listed.modelIds);
-      const realtimeCount = listed.modelIds.filter(isRealtimeSessionModel).length;
       const transcriptionCount = listed.modelIds.filter(isTranscriptionModel).length;
-      setModelsStatus(`Opções da conta: ${realtimeCount} para Realtime e ${transcriptionCount} para transcrição.`);
+      setModelsStatus(`Modelos de transcrição na conta: ${transcriptionCount}.`);
     } catch (error) {
       setModelsStatus(error instanceof Error ? error.message : "Falha ao atualizar modelos.");
     } finally {
@@ -83,23 +81,6 @@ export function TranslationSettings({
         {loadingModels ? "Consultando OpenAI…" : "Atualizar modelos da OpenAI"}
       </button>
       {modelsStatus && <span role="status" style={{ color: C.textMuted, fontSize: 12 }}>{modelsStatus}</span>}
-      <label style={{ color: C.textMuted, fontSize: 12 }}>Modelo da sessão Realtime</label>
-      <p style={{ color: C.textMuted, fontSize: 11, margin: 0, lineHeight: 1.45 }}>
-        Modelo usado para abrir a conexão de áudio ao vivo. Se o modelo desejado não aparecer,
-        digite o ID oficial e escolha “Usar”.
-      </p>
-      <ModelCombobox
-        ariaLabel="Modelo da sessão Realtime"
-        value={prefs.realtimeModel || "gpt-realtime-1.5"}
-        loading={loadingModels}
-        options={buildModelOptions(
-          ["gpt-realtime-1.5"],
-          openaiModels,
-          prefs.realtimeModel || "gpt-realtime-1.5",
-          isRealtimeSessionModel
-        )}
-        onChange={(realtimeModel) => setPrefs({ ...prefs, realtimeModel })}
-      />
       <label style={{ color: C.textMuted, fontSize: 12 }}>Modelo de transcrição</label>
       <p style={{ color: C.textMuted, fontSize: 11, margin: 0, lineHeight: 1.45 }}>
         Use um modelo de transcrição compatível com a sessão Realtime. A disponibilidade na conta

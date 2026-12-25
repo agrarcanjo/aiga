@@ -73,7 +73,7 @@ test("uses the saved source language and defaults to English", () => {
   const { session, getClient } = setup();
   session.start({ targetLanguage: "pt", consentAccepted: true });
   assert.equal(getClient().options.language, "auto");
-  assert.equal(getClient().options.sessionModel, "gpt-realtime-1.5");
+  assert.equal(getClient().options.sessionModel, undefined);
   assert.equal(getClient().options.model, "gpt-4o-mini-transcribe");
   session.stop();
 

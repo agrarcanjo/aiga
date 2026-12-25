@@ -57,7 +57,7 @@ test("sends GA transcription session update with English and server VAD", () => 
   const { client, sockets } = setup();
   client.start();
   const socket = sockets[0];
-  assert.equal(socket.url, "wss://api.openai.com/v1/realtime?model=gpt-realtime-1.5");
+  assert.equal(socket.url, "wss://api.openai.com/v1/realtime?intent=transcription");
   assert.equal(socket.options.headers.Authorization, "Bearer sk-test");
   assert.equal(socket.options.headers["OpenAI-Beta"], undefined);
   socket.serverSend({ type: "session.created" });
@@ -71,18 +71,48 @@ test("sends GA transcription session update with English and server VAD", () => 
   assert.equal(update.session.audio.input.turn_detection.silence_duration_ms, 320);
 });
 
-test("uses the configured realtime and transcription models", () => {
+test("ignores the legacy session model and preserves the selected transcription model", () => {
   const { client, sockets } = setup({
     sessionModel: "gpt-realtime-next",
     model: "gpt-live-transcribe"
   });
   client.start();
-  assert.equal(sockets[0].url, "wss://api.openai.com/v1/realtime?model=gpt-realtime-next");
+  assert.equal(sockets[0].url, "wss://api.openai.com/v1/realtime?intent=transcription");
   sockets[0].serverSend({ type: "session.created" });
   assert.equal(
     sockets[0].sent[0].session.audio.input.transcription.model,
     "gpt-live-transcribe"
   );
+});
+
+test("never sends a transcription update or buffered audio to a conversational session", () => {
+  const { client, sockets, events } = setup();
+  client.start();
+  const socket = sockets[0];
+  socket.emit("open");
+  client.sendAudio(Buffer.alloc(1920));
+  socket.serverSend({ type: "session.created", session: { type: "realtime" } });
+  assert.deepEqual(socket.sent, []);
+  assert.equal(socket.closed, true);
+  assert.equal(client.isReady(), false);
+  assert.ok(events.some(([kind, message]) => kind === "error" && /incompatível/.test(message)));
+});
+
+test("reconnects with transcription intent and configures each socket only once", () => {
+  const { client, sockets, scheduled } = setup();
+  client.start();
+  sockets[0].emit("close", 1006, "");
+  scheduled[0].fn();
+  const socket = sockets[1];
+  assert.equal(socket.url, "wss://api.openai.com/v1/realtime?intent=transcription");
+  socket.emit("open");
+  assert.equal(socket.sent.length, 0);
+  socket.serverSend({ type: "session.created", session: { type: "transcription" } });
+  socket.serverSend({ type: "transcription_session.created" });
+  assert.equal(socket.sent.length, 1);
+  assert.equal(socket.sent[0].session.type, "transcription");
+  socket.serverSend({ type: "session.updated", session: { type: "transcription" } });
+  assert.equal(client.isReady(), true);
 });
 
 test("omits language when the source is auto", () => {

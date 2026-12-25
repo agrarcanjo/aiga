@@ -77,7 +77,7 @@ export interface TranslationPrefs extends LivePreferences {
   overlayFontSize: number;
   overlayOpacity: number;
   historyLines: number;
-  /** Modelo exigido na URL da sessão Realtime, ex.: gpt-realtime-1.5. */
+  /** @deprecated Preferência antiga ignorada pelo Live de transcrição. */
   realtimeModel?: string;
   /** Modelo que transcreve o áudio dentro da sessão. */
   transcriptionModel?: string;

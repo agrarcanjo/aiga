@@ -12,8 +12,8 @@ Catálogos oficiais da [API da OpenAI](https://developers.openai.com/api/docs/mo
 ## Tradução ao vivo
 
 1. Salve a chave da OpenAI em **IA e modelos** e clique em **Atualizar modelos da OpenAI** na aba **Tradução**.
-2. Escolha separadamente o modelo que abre a **sessão Realtime** e o modelo que **transcreve o áudio**. O seletor sugere IDs pelo nome. Se um modelo compatível tiver outro padrão de nome, digite o ID oficial no campo correspondente.
-3. Salve e inicie uma sessão curta. Diga uma frase e confirme que aparece a transcrição no idioma de origem, seguida da legenda traduzida. A sessão e a transcrição usam OpenAI. O texto da legenda passa pela rota de IA de tradução, que pode usar Gemini. Os pacotes Whisper na mesma aba servem para reuniões gravadas.
+2. Selecione um **modelo de transcrição** compatível, como `gpt-4o-mini-transcribe`. O Live abre o WebSocket com `?intent=transcription` e envia o modelo em `session.audio.input.transcription.model`. A preferência antiga de modelo de conversa Realtime é ignorada.
+3. Salve e inicie uma sessão curta. Confirme a transcrição no idioma de origem e, se habilitada, a tradução. Para transcrever localmente, selecione Whisper. A tradução pode usar Llama local ou a rota de IA na nuvem.
 
 Confira os requisitos da [transcrição Realtime](https://developers.openai.com/api/docs/guides/realtime-transcription).
 

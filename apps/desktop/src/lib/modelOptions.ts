@@ -19,11 +19,6 @@ export function isTranscriptionModel(modelId: string): boolean {
   return /(?:^|-)transcribe(?:-|$)/i.test(modelId) && !/-diarize(?:-|$)/i.test(modelId);
 }
 
-export function isRealtimeSessionModel(modelId: string): boolean {
-  return /(?:^|-)realtime(?:-|$)/i.test(modelId) &&
-    !/(?:^|-)(?:transcribe|whisper|translate)(?:-|$)/i.test(modelId);
-}
-
 /**
  * Lista os modelos da conta para o uso indicado, ou usa o catálogo embutido.
  * O modelo salvo sempre aparece, mesmo que não esteja em nenhuma das listas.
