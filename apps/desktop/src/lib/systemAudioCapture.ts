@@ -69,14 +69,14 @@ export function isLoopbackMode(mode: string | undefined): boolean {
  * `stream` é a fonte completa (pode conter vídeo) e deve ser parada no fim;
  * `audioStream` contém apenas áudio e serve para MediaRecorder/medidor.
  */
-export async function openCaptureStream(mode: string): Promise<{
+export async function openCaptureStream(mode: string, deviceId?: string): Promise<{
   stream: MediaStream;
   audioStream: MediaStream;
 }> {
   if (!isLoopbackMode(mode)) {
     // echoCancellation evita que o áudio da reunião volte pelo microfone e duplique a transcrição.
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, deviceId: deviceId ? { exact: deviceId } : undefined },
     });
     return { stream, audioStream: stream };
   }
@@ -102,10 +102,10 @@ export interface ChunkedCaptureController {
 }
 
 const PCM_TARGET_RATE = 24000;
-const PCM_FRAME_MS = 100;
+const PCM_FRAME_MS = 40;
 
-// Roda na thread de áudio: mixa para mono, reamostra (linear) para 24 kHz e
-// entrega frames Int16 de 100 ms ao main thread.
+// Roda na thread de áudio: mixa para mono, reamostra (linear) para 16 ou 24 kHz e
+// entrega frames Int16 de 40 ms ao main thread.
 const PCM_WORKLET_SOURCE = `
 class PcmFrameProcessor extends AudioWorkletProcessor {
   constructor(options) {
@@ -160,13 +160,15 @@ registerProcessor("pcm-frame-processor", PcmFrameProcessor);
 `;
 
 /**
- * Captura contínua em PCM16 mono 24 kHz, em frames de 100 ms, para STT em streaming.
+ * Captura contínua em PCM16 mono 16 ou 24 kHz, em frames de 40 ms, para STT em streaming.
  */
 export async function startPcmStreamCapture(options: {
   mode: string;
+  deviceId?: string;
+  sampleRate?: 16000 | 24000;
   onFrame: (pcm: ArrayBuffer) => void;
 }): Promise<ChunkedCaptureController> {
-  const { stream, audioStream } = await openCaptureStream(options.mode);
+  const { stream, audioStream } = await openCaptureStream(options.mode, options.deviceId);
   const AudioCtx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -191,7 +193,7 @@ export async function startPcmStreamCapture(options: {
       numberOfOutputs: 1,
       channelCountMode: "explicit",
       channelCount: 2,
-      processorOptions: { targetRate: PCM_TARGET_RATE, frameMs: PCM_FRAME_MS },
+      processorOptions: { targetRate: options.sampleRate || PCM_TARGET_RATE, frameMs: PCM_FRAME_MS },
     });
     // Saída muda: o nó precisa estar ligado ao destino para ser processado.
     sink = ctx.createGain();

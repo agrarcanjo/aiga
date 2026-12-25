@@ -198,12 +198,37 @@ Variaveis principais:
 - **Configuracoes → Reuniao:** roteamento LLM (resumo, classificador ativo, traducao), memoria do time, apelidos padrao.
 - Perfis de contexto: `context-store` (JSON em userData).
 
-## Traducao ao vivo (G4)
+## Live · Legendas e tradução
 
-- Atalho no header: icone **🌐**.
-- Fluxo: captura (mic ou saida do sistema via `desktopCapturer` do Electron) → STT → traducao (`llmRouting.translation` ou LLM local).
-- Overlay flutuante always-on-top (opcional em Configuracoes / painel de traducao); respeita `FEATURE_STEALTH_HARDENING` (content protection).
-- Nao iniciar traducao e reuniao ao mesmo tempo (exclusao mutua no main process).
+Na barra principal, abra **Live · Legendas e tradução**. As escolhas ficam salvas ao iniciar ou ao salvar em **Configurações → Tradução**.
+
+| Cenário | Capturar | Idiomas | Traduzir para |
+| --- | --- | --- | --- |
+| Vídeo em inglês sem legenda | Computador | Inglês | Só original |
+| Conversa bilíngue | Ambos | Computador em inglês, microfone em português | Português |
+| Ditado local | Microfone | Português | Só original |
+
+A saída do computador segue a saída padrão do sistema operacional. O microfone segue o dispositivo de entrada salvo no AIGA. Use fones para evitar que o microfone capte a outra voz. Em **Ambos**, cada fonte tem seu próprio reconhecimento e contexto. Os medidores indicam se está chegando áudio. Se souber o idioma de cada fonte, selecione-o para melhorar o reconhecimento de falas curtas. Falas com idioma igual ao destino dispensam tradução.
+
+- **OpenAI Realtime** envia áudio para a OpenAI e exibe texto parcial. Configure a chave de API em **IA e modelos**. A sessão do aplicativo Codex não fornece essa chave. Com duas fontes há duas conexões, com possível cobrança por ambas.
+- **Whisper local** usa o modelo instalado em **Configurações → Tradução**. Comece com o modelo base. O reconhecimento ocorre por segmentos, após 360 ms de pausa ou até 3 s de áudio contínuo. O tempo de processamento depende do computador. Se a fila local estiver cheia, o Live avisa quando descarta um trecho.
+- **IA na nuvem** envia o texto e até duas falas anteriores da mesma fonte ao provedor configurado para tradução. O texto traduzido aparece no mesmo balão à medida que o provedor envia a resposta. Se houver falha, o original permanece.
+- **Llama local** usa o servidor do AIGA em 127.0.0.1. É preciso ter o llama-server e um modelo GGUF de instruções instalados (ou definir `LLAMA_SERVER_PATH` e `LLAMA_MODEL_PATH`). Combine com Whisper para manter áudio e texto no dispositivo. A opção **Só original** dispensa o modelo de tradução.
+
+Confirme o aviso de captura apenas quando houver autorização. O botão de janela flutuante abre legendas a partir daquele momento. **Encerrar** interrompe a captura e mantém o texto na tela. Copie ou baixe a conversa antes de sair da aba ou iniciar outra sessão. Para guardar áudio, gerar ata e resumir depois, use **Reunião**. Os dois modos de captura são exclusivos.
+
+### Medir latência do Live
+
+O rodapé mostra médias recentes em milissegundos. **Parcial** e **Frase** contam desde a detecção de fala até o primeiro texto e o original final, respectivamente. **Tradução** mede o tempo da chamada ao modelo. No Realtime, a detecção chega pelo servidor, portanto essas médias não incluem todo o trajeto desde o microfone.
+
+Em `apps/desktop`, execute `npm test` para conferir os contratos de áudio, isolamento das fontes, modelos e tempos simulados. Para comparar modelos Whisper no mesmo computador, use um trecho de voz autorizado e repita o comando com cada modelo instalado.
+
+```sh
+ffmpeg -i fala.wav -ac 1 -ar 16000 -f s16le fala.pcm
+node scripts/benchmark-live.cjs fala.pcm /caminho/whisper-cli /caminho/ggml-base.bin en
+```
+
+O teste reproduz PCM em blocos de 40 ms e informa a mediana e o percentil 95 do tempo desde o início da fala até a legenda, além do tempo de fila e inferência. Confira também a contagem de falas e falhas. O teste não envia áudio à nuvem e não imprime a transcrição.
 
 ## Captura de screenshots
 

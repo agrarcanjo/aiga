@@ -359,9 +359,10 @@ if (ownsInstance) app.whenReady().then(() => {
   });
 
   translationSession = createTranslationSession({
+    llamaServerManager,
+    whisperCliManager,
     logger,
     llmProviderRegistry,
-    localProvider,
     settingsStore,
     tokenUsageTracker,
     translationOverlayWindow,

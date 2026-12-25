@@ -214,7 +214,7 @@ contextBridge.exposeInMainWorld("desktopApi", {
   startTranslationSession: (payload) => ipcRenderer.invoke("translation:session:start", payload),
   stopTranslationSession: () => ipcRenderer.invoke("translation:session:stop"),
   getTranslationSessionStatus: () => ipcRenderer.invoke("translation:session:status"),
-  sendTranslationAudioFrame: (buffer) => ipcRenderer.send("translation:audio:frame", buffer),
+  sendTranslationAudioFrame: (buffer, source, sessionId) => ipcRenderer.send("translation:audio:frame", buffer, source, sessionId),
   onTranslationPartial: (listener) => {
     const wrapped = (_event, payload) => listener(payload);
     ipcRenderer.on("translation:partial", wrapped);

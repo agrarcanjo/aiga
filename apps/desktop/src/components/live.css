@@ -1,0 +1,23 @@
+.live-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
+.live-options label { color:#bbbcca; font-size:11px; display:grid; gap:4px; min-width:0 }
+.live-options select, .live-panel button { color:#f1f1f7; background:#26262f; border:1px solid #41414e; border-radius:7px; padding:6px; min-width:0; font:500 12px system-ui; cursor:pointer }
+.live-options select { width:100%; color-scheme:dark }
+.live-panel, .live-overlay { display:flex; flex:1; flex-direction:column; min-height:0; color:#c5c6d3; font:12px/1.4 system-ui; gap:8px }
+.live-panel summary { cursor:pointer }
+.live-panel [role=alert] { color:#ffb6a8; overflow:auto; max-height:64px; flex-shrink:0 }
+.live-panel header, .live-panel footer { display:flex; align-items:center; gap:6px }
+.live-panel footer { font-size:10px; flex-wrap:wrap; justify-content:space-between }
+.live-panel header b { margin-right:auto; color:#dddafa }
+.live-panel button { display:flex; align-items:center; justify-content:center; padding:6px 10px }
+.live-panel button.live-primary, .live-panel button[aria-pressed=true] { background:#5146bd; border-color:#847bf1 }
+.live-panel button:hover { border-color:#aba6ff }
+.live-panel button:disabled { opacity:.45; cursor:default }
+.live-overlay { box-sizing:border-box; height:100vh; padding:10px; border-radius:10px; -webkit-app-region:drag }
+.live-captions { flex:1; overflow:auto; min-height:55px; color:#f1f1f5; overflow-wrap:anywhere; -webkit-app-region:no-drag }
+.live-captions article { width:fit-content; max-width:86%; background:#26272d; border-radius:3px 12px 12px; padding:6px 10px; margin:0 0 7px }
+.live-captions strong { font-size:11px; color:#84ddcf }
+.live-captions .microphone { margin-left:auto; background:#302d50; border-radius:12px 3px 12px 12px }
+.live-captions .microphone strong { color:#c2baff }
+.live-translation { border-top:1px solid #ffffff20; margin-top:4px; padding-top:4px; color:#d0d4fc }
+.live-panel footer label { display:flex; align-items:center; gap:4px }
+.live-panel meter { width:36px; height:9px }

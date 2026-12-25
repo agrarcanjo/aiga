@@ -212,3 +212,149 @@ test("dedupe trims overlap with the previous sentence", () => {
   );
   assert.equal(dedupeAgainstPrevious("Same text", "same text"), "");
 });
+
+test("Live isola canais simultâneos, contexto e idioma mesmo com IDs iguais", async () => {
+  const clients = [];
+  const { session, events, pendingTranslations } = setup({
+    createSttClient(options) {
+      const frames = [];
+      clients.push({ options, frames });
+      return { start() {}, stop() {}, sendAudio(bytes) { frames.push(bytes); return true; } };
+    }
+  });
+  const { sessionId } = session.start({ consentAccepted: true, liveCapture: "both",
+    sourceLanguage: "en", microphoneLanguage: "pt", targetLanguage: "pt", translateLive: true });
+  assert.deepEqual(clients.map(c => c.options.language), ["en", "pt"]);
+  assert.equal(session.ingestAudioFrame(Buffer.from([1, 2]), "microphone", "old"), false);
+  assert.equal(session.ingestAudioFrame(Buffer.from([1, 2]), "microphone", sessionId), true);
+  assert.deepEqual(clients.map(c => c.frames.length), [0, 1]);
+  clients[0].options.onFinal("1", "Yes", 0);
+  clients[1].options.onFinal("1", "Sim", 0);
+  clients[0].options.onFinal("2", "Yes", 1);
+  assert.equal(pendingTranslations.length, 2);
+  assert.match(pendingTranslations[0].input.ask, /Yes$/);
+  assert.match(pendingTranslations[1].input.ask, /1\. Yes/);
+  assert.doesNotMatch(pendingTranslations[1].input.ask, /Sim/);
+  assert.equal(session.getStatus().linesEmitted, 1);
+  pendingTranslations.forEach(t => t.resolve("Sim"));
+  await session.finish();
+  const lines = events.filter(([name]) => name === "translation:line").map(([,line]) => line);
+  assert.deepEqual(lines.map(line => line.itemId), ["microphone:1", "system_loopback:1", "system_loopback:2"]);
+  assert.equal(lines[0].translatedText, "");
+  assert.ok(lines.every(line => line.sessionId === sessionId && line.source));
+});
+
+test("latência do primeiro parcial independe da tradução lenta (relógio simulado)", async () => {
+  const { session, getClient, advance, pendingTranslations, events } = setup();
+  session.start({ consentAccepted: true, targetLanguage: "pt" });
+  const stt = getClient().options;
+  stt.onSpeechStarted("x", 0);
+  advance(125);
+  stt.onPartial("x", "Go", 0);
+  assert.equal(events.at(-1)[1].text, "Go");
+  advance(375);
+  stt.onFinal("x", "Go!", 0);
+  advance(1200);
+  pendingTranslations[0].resolve("Vai!");
+  await flush();
+  const status = session.getStatus();
+  assert.deepEqual([status.firstPartialMs, status.sttFinalMs, status.llmMs, status.avgLatencyMs],
+    [125, 500, 1200, 1700]);
+});
+
+test("falha do LLM preserva a fala original", async () => {
+  const { session, getClient, events } = setup({
+    llmProviderRegistry: { streamForFeature: async () => { throw new Error("offline"); } }
+  });
+  session.start({ consentAccepted: true, targetLanguage: "pt" });
+  getClient().options.onFinal("x", "Ok", 0);
+  await flush();
+  assert.ok(events.some(([event]) => event === "translation:error"));
+  assert.equal(events.at(-1)[1].originalText, "Ok");
+  assert.equal(events.at(-1)[1].translatedText, "");
+});
+
+function localRuntime(chunks) {
+  return {
+    getStatus: () => ({ binaryPath: "whisper-cli", modelPath: "ggml-base.bin" }),
+    async transcribeChunk(chunk) { chunks.push(chunk); return { text: "Hello" }; }
+  };
+}
+
+test("Whisper offline segmenta PCM a 360 ms de silêncio ou 3 s e drena a última fala", async () => {
+  const chunks = [];
+  const { session, events, pendingTranslations } = setup({
+    whisperCliManager: localRuntime(chunks), getOpenAiApiKey: () => "",
+    getEffectiveFlags: () => ({ forceLocalOnly: true })
+  });
+  session.start({ consentAccepted: true, liveEngine: "whisper", translateLive: false, sourceLanguage: "en" });
+  assert.equal(session.getStatus().useCloud, false);
+  function send(count, byte) {
+    for (let i = 0; i < count; i++) session.ingestAudioFrame(Buffer.alloc(1280, byte));
+  }
+  send(30, 0);
+  send(10, 8);
+  send(8, 0);
+  assert.equal(chunks.length, 0);
+  send(1, 0);
+  assert.equal(chunks.length, 1);
+  const wav = Buffer.from(chunks[0].chunkBase64, "base64");
+  assert.equal(chunks[0].language, "en");
+  assert.equal(wav.toString("ascii", 0, 4), "RIFF");
+  assert.equal(wav.readUInt32LE(24), 16000);
+  assert.equal(wav.readUInt32LE(40), 19 * 1280);
+  send(74, 8);
+  assert.equal(chunks.length, 1);
+  send(2, 8);
+  assert.equal(chunks.length, 2);
+  await session.finish();
+  assert.equal(chunks.length, 3);
+  assert.equal(events.filter(([name]) => name === "translation:line").length, 3);
+  assert.equal(pendingTranslations.length, 0);
+  assert.equal(session.isActive(), false);
+});
+
+test("Whisper com tradução em nuvem respeita privacidade mesmo se só o segundo canal traduz", () => {
+  const { session } = setup({ whisperCliManager: localRuntime([]), getEffectiveFlags: () => ({ forceLocalOnly: true }) });
+  assert.throws(() => session.start({ consentAccepted: true, liveEngine: "whisper", liveCapture: "both",
+    translateLive: true, sourceLanguage: "pt", targetLanguage: "pt", microphoneLanguage: "en" }), /nuvem/);
+  assert.equal(session.isActive(), false);
+});
+
+test("Whisper e llama-server traduzem via HTTP local sem fallback na nuvem", async t => {
+  const http = require("node:http");
+  let body = "";
+  const server = http.createServer((req, res) => {
+    assert.equal(req.url, "/v1/chat/completions");
+    req.on("data", chunk => { body += chunk; });
+    req.on("end", () => res.end(JSON.stringify({ choices: [{ message: { content: "Olá" } }] })));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const { session, events, pendingTranslations } = setup({
+    whisperCliManager: localRuntime([]), getEffectiveFlags: () => ({ forceLocalOnly: true }),
+    llamaServerManager: {
+      getStatus: () => ({ binaryPath: "llama-server", modelPath: "local.gguf" }),
+      ensureStarted: async () => ({ state: "running", port: server.address().port })
+    }
+  });
+  session.start({ consentAccepted: true, liveEngine: "whisper", liveTranslator: "llama",
+    translateLive: true, sourceLanguage: "en", targetLanguage: "pt" });
+  session.ingestAudioFrame(Buffer.alloc(1280, 8));
+  await session.finish();
+  assert.match(JSON.parse(body).messages[0].content, /Hello$/);
+  assert.equal(events.at(-1)[1].translatedText, "Olá");
+  assert.equal(pendingTranslations.length, 0);
+});
+
+test("o primeiro trecho de tradução aparece antes de o LLM terminar", async () => {
+  const { session, getClient, events, pendingTranslations } = setup();
+  session.start({ consentAccepted: true, targetLanguage: "pt" });
+  getClient().options.onFinal("a", "Good morning", 0);
+  pendingTranslations[0].input.onEvent({ status: "chunk", fullText: "Bom" });
+  assert.equal(events.at(-1)[1].text, "Good morning");
+  assert.equal(events.at(-1)[1].translatedText, "Bom");
+  pendingTranslations[0].resolve("Bom dia");
+  await flush();
+  assert.equal(events.at(-1)[1].translatedText, "Bom dia");
+});

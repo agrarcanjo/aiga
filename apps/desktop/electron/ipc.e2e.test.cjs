@@ -353,10 +353,10 @@ function createHarness(options = {}) {
     return handler({}, payload);
   }
 
-  function send(channel, payload) {
+  function send(channel, ...args) {
     const listener = listeners.get(channel);
     assert.ok(listener, `Listener nao registrado: ${channel}`);
-    listener({}, payload);
+    listener({}, ...args);
   }
 
   return {
@@ -625,4 +625,28 @@ test("E2E IPC llm:providers:test devolve keyValid quando só o modelo falha", as
   assert.equal(result.keyValid, true);
   assert.equal(result.modelOk, false);
   assert.ok(result.testedAtIso);
+});
+
+test("Live preserva as preferências de canais, idiomas, tradução e modelos no IPC", async () => {
+  const harness = createHarness();
+  harness.dependencies.settingsStore.savePartial = values => values;
+  const translationPrefs = {
+    liveCapture: "both", liveEngine: "whisper", liveTranslator: "llama", translateLive: true,
+    sourceLanguage: "en", microphoneLanguage: "auto", targetLanguage: "pt",
+    transcriptionModel: "gpt-4o-mini-transcribe", realtimeModel: "gpt-realtime-1.5",
+    overlayFontSize: 14, overlayOpacity: 0.9, historyLines: 8
+  };
+  const { settings } = await harness.invoke("settings:save", { translationPrefs });
+  assert.deepEqual(settings.translationPrefs, translationPrefs);
+  await assert.rejects(harness.invoke("settings:save", { translationPrefs: { liveCapture: "unknown" } }));
+});
+
+test("Live encaminha o ID da sessão e a fonte de cada frame PCM no IPC", () => {
+  const harness = createHarness();
+  const frames = [];
+  harness.dependencies.translationSession.ingestAudioFrame = (bytes, source, id) =>
+    frames.push([bytes.length, source, id]);
+  harness.send("translation:audio:frame", new ArrayBuffer(1280), "system_loopback", "live-a");
+  harness.send("translation:audio:frame", new ArrayBuffer(1920), "microphone", "live-b");
+  assert.deepEqual(frames, [[1280, "system_loopback", "live-a"], [1920, "microphone", "live-b"]]);
 });

@@ -822,7 +822,7 @@ export function App(): JSX.Element {
               <UsersRound />
             </IconButton>
             <IconButton
-              title="Tradução ao vivo"
+              title="Live · Legendas e tradução"
               aria-pressed={!settingsOpen && appMode === "translation"}
               onClick={() => {
                 setAppMode("translation");
@@ -974,7 +974,7 @@ export function App(): JSX.Element {
               } as React.CSSProperties
             }
           >
-            <TranslationModePanel stealthEnabled={stealthEnabled} expanded={chatExpanded} />
+            <TranslationModePanel />
           </div>
         ) : (
         <>

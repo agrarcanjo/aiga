@@ -86,7 +86,27 @@ const conversationSaveSchema = z.object({
   })).max(2000)
 });
 
+const liveOptions = {
+  liveCapture: z.enum(["system_loopback", "microphone", "both"]).optional(),
+  liveEngine: z.enum(["realtime", "whisper"]).optional(),
+  translateLive: z.boolean().optional(),
+  liveTranslator: z.enum(["cloud", "llama"]).optional(),
+  microphoneLanguage: z.enum(["auto", "pt", "en", "es", "fr", "de", "it"]).optional(),
+  sourceLanguage: z.enum(["auto", "pt", "en", "es", "fr", "de", "it"]).optional(),
+  targetLanguage: z.enum(["pt", "en", "es", "fr", "de", "it"])
+};
+
 const settingsSaveRequestSchema = z.object({
+  translationPrefs: z.object({
+    ...liveOptions,
+    targetLanguage: liveOptions.targetLanguage.optional(),
+    overlayFontSize: z.number().min(12).max(24).optional(),
+    overlayOpacity: z.number().min(0.5).max(1).optional(),
+    overlayEnabled: z.boolean().optional(),
+    historyLines: z.number().int().min(4).max(20).optional(),
+    realtimeModel: z.string().trim().min(1).max(160).optional(),
+    transcriptionModel: z.string().trim().min(1).max(160).optional()
+  }).optional(),
   language: z.string().min(2).max(20).optional(),
   quickScreenshotAnalysis: z.boolean().optional(),
   selectedAudioInputDeviceId: z.string().max(256).nullable().optional(),
@@ -193,9 +213,7 @@ const meetingTranscriptAppendSchema = z.object({
 });
 
 const translationStartSchema = z.object({
-  /** Ignorado: a legenda ao vivo usa origem fixa em inglês. */
-  sourceLanguage: z.enum(["auto", "pt", "en", "es", "fr", "de", "it"]).optional(),
-  targetLanguage: z.enum(["pt", "en", "es", "fr", "de", "it"]),
+  ...liveOptions,
   consentAccepted: z.literal(true),
   consentTextVersion: z.string().max(64).optional()
 });
@@ -1223,12 +1241,12 @@ function setupIpcHandlers(dependencies) {
       return translationSession.start(parsed);
     });
 
-    ipcMain.handle("translation:session:stop", async () => translationSession.stop());
+    ipcMain.handle("translation:session:stop", async () => translationSession.finish ? translationSession.finish() : translationSession.stop());
 
     ipcMain.handle("translation:session:status", async () => translationSession.getStatus());
 
-    // Fire-and-forget: um frame PCM16 de 100 ms a cada envio, sem ida e volta.
-    ipcMain.on("translation:audio:frame", (_event, payload) => {
+    // Fire-and-forget: um frame PCM16 de 40 ms a cada envio, sem ida e volta.
+    ipcMain.on("translation:audio:frame", (_event, payload, source, sessionId) => {
       let bytes = null;
       if (payload instanceof ArrayBuffer) {
         bytes = Buffer.from(payload);
@@ -1238,7 +1256,7 @@ function setupIpcHandlers(dependencies) {
       if (!bytes || bytes.length === 0 || bytes.length > 64 * 1024 || bytes.length % 2 !== 0) {
         return;
       }
-      translationSession.ingestAudioFrame(bytes);
+      translationSession.ingestAudioFrame(bytes, source, sessionId);
     });
 
     ipcMain.handle("translation:overlay:setVisible", async (_event, payload) => {

@@ -119,6 +119,8 @@ test("modelos da legenda e das tarefas do Auto persistem", () => {
   withStore((open) => {
     open().savePartial({
       translationPrefs: {
+        liveCapture: "both", liveEngine: "whisper", microphoneLanguage: "pt",
+        translateLive: false, liveTranslator: "llama",
         realtimeModel: "gpt-realtime-next",
         transcriptionModel: "gpt-live-transcribe"
       }
@@ -135,6 +137,8 @@ test("modelos da legenda e das tarefas do Auto persistem", () => {
     });
     const store = open();
     const prefs = store.getTranslationPrefs();
+    assert.deepEqual([prefs.liveCapture, prefs.liveEngine, prefs.microphoneLanguage, prefs.translateLive, prefs.liveTranslator],
+      ["both", "whisper", "pt", false, "llama"]);
     assert.equal(prefs.realtimeModel, "gpt-realtime-next");
     assert.equal(prefs.transcriptionModel, "gpt-live-transcribe");
     assert.deepEqual(store.getPublicLlmSettings().selection.autoRoutes, {

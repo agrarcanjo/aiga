@@ -1,11 +1,11 @@
-// G4 — legenda ao vivo: PCM do renderer → STT em streaming (OpenAI Realtime) → LLM traduz → eventos
+const { createLiveWhisper } = require("./live-whisper.cjs");
+const { createLocalTranslator } = require("./live-llama.cjs");
 const { createRealtimeSttClient } = require("./realtime-stt-client.cjs");
 
 const DEFAULT_SOURCE_LANGUAGE = "en";
 const STT_PROVIDER = "openai-realtime";
 const LANGUAGE_CODES = ["auto", "pt", "en", "es", "fr", "de", "it"];
 const MAX_CONCURRENT_TRANSLATIONS = 2;
-const MIN_STT_CHARS = 3;
 const CONTEXT_LINES = 2;
 // Frase que nunca recebeu resultado final não pode travar as seguintes para sempre.
 const ORDER_SKIP_AFTER_MS = 8000;
@@ -77,7 +77,7 @@ function pushMetric(list, value, max = 30) {
   }
 }
 
-function createTranslationSession(dependencies) {
+function createChannel(dependencies) {
   const logger = dependencies.logger;
   const llmRegistry = dependencies.llmProviderRegistry;
   const settingsStore = dependencies.settingsStore;
@@ -85,7 +85,7 @@ function createTranslationSession(dependencies) {
   const emitRendererEvent = dependencies.emitRendererEvent;
   const getEffectiveFlags = dependencies.getEffectiveFlags;
   const getOpenAiApiKey = dependencies.getOpenAiApiKey;
-  const localProvider = dependencies.localProvider;
+  const localTranslate = dependencies.localTranslate;
   const translationOverlayWindow = dependencies.translationOverlayWindow;
   const consentAuditStore = dependencies.consentAuditStore;
   const audioCaptureMeter = dependencies.audioCaptureMeter;
@@ -99,7 +99,7 @@ function createTranslationSession(dependencies) {
 
   function emitError(code, message, sessionId) {
     const at = now();
-    const last = lastErrorEmitAt.get(code) || 0;
+    const last = lastErrorEmitAt.get(code) ?? -Infinity;
     if (at - last < 15000) {
       return;
     }
@@ -112,16 +112,17 @@ function createTranslationSession(dependencies) {
     });
   }
 
-  function emitPartial(current, itemId, text) {
+  function emitPartial(current, itemId, text, translatedText) {
     emitRendererEvent("translation:partial", {
       sessionId: current.id,
       itemId,
       text,
+      translatedText,
       emittedAtIso: new Date().toISOString()
     });
   }
 
-  async function collectLlmText(input) {
+  async function collectLlmText(input, onChunk) {
     let fullText = "";
     await llmRegistry.streamForFeature({
       ...input,
@@ -130,38 +131,25 @@ function createTranslationSession(dependencies) {
       onEvent: (ev) => {
         if (ev.fullText) {
           fullText = ev.fullText;
+          if (ev.status === "chunk") onChunk(fullText);
         }
       }
     });
     return fullText.trim();
   }
 
-  async function collectLocalText(ask, sessionId) {
-    let fullText = "";
-    await localProvider.streamAskResponse({
-      requestId: require("node:crypto").randomUUID(),
-      sessionId,
-      apiKey: "",
-      effectiveFlags: { forceLocalOnly: true },
-      ask,
-      screenshots: [],
-      onEvent: (ev) => {
-        if (ev.fullText) {
-          fullText = ev.fullText;
-        }
-      }
-    });
-    return fullText.trim();
-  }
-
-  async function translate(current, text) {
+  async function translate(current, job) {
     const prompt = buildTranslatePrompt(
       current.sourceLanguage,
       current.targetLanguage,
-      text,
-      current.recentOriginals.slice(-CONTEXT_LINES)
+      job.text,
+      job.context
     );
+    if (localTranslate) return localTranslate(prompt);
     const flags = getEffectiveFlags ? getEffectiveFlags() : {};
+    if (flags.forceLocalOnly || settingsStore.getPublicLlmSettings?.()?.privacy?.allowCloudProcessingForMeetings === false) {
+      throw new Error("Processamento em nuvem desativado.");
+    }
     if (!tokenUsageTracker.shouldBlockCloud(current.id)) {
       return collectLlmText({
         feature: "translation",
@@ -170,18 +158,17 @@ function createTranslationSession(dependencies) {
         apiKey: "",
         effectiveFlags: flags,
         ask: prompt
+      }, text => {
+        if (session === current) emitPartial(current, job.itemId, job.text, text);
       });
     }
-    if (localProvider?.isAvailable?.()) {
-      return collectLocalText(prompt, current.id);
-    }
-    throw new Error("Orcamento de tokens da nuvem esgotado e nenhum LLM local disponivel.");
+    throw new Error("Orçamento de tokens da nuvem esgotado.");
   }
 
   function itemState(current, itemId, seq) {
     let item = current.items.get(itemId);
     if (!item) {
-      item = { seq, speechStartedAt: 0, firstPartialAt: 0, done: false };
+      item = { seq, speechStartedAt: null, firstPartialAt: null, done: false };
       current.items.set(itemId, item);
     }
     return item;
@@ -195,6 +182,7 @@ function createTranslationSession(dependencies) {
     for (;;) {
       if (current.results.has(current.nextEmitSeq)) {
         const line = current.results.get(current.nextEmitSeq);
+        current.readyAt.delete(current.nextEmitSeq);
         current.results.delete(current.nextEmitSeq);
         current.nextEmitSeq += 1;
         if (line) {
@@ -255,8 +243,10 @@ function createTranslationSession(dependencies) {
     const llmStarted = now();
     let translatedText = "";
     try {
-      translatedText = await translate(current, job.text);
+      translatedText = await translate(current, job);
+      if (!translatedText) throw new Error("O modelo não retornou uma tradução.");
     } catch (error) {
+      if (session !== current) return;
       const message = error instanceof Error ? error.message : String(error);
       logger.warn("Live translation failed", { message });
       const modelGone = /no longer available|model not found|not found for api version/i.test(message);
@@ -271,14 +261,14 @@ function createTranslationSession(dependencies) {
     if (session !== current) {
       return;
     }
-    if (!translatedText.trim()) {
-      emitPartial(current, job.itemId, "");
-      settle(current, job.seq, null);
-      return;
-    }
     const llmMs = Math.max(0, now() - llmStarted);
     pushMetric(current.llmSamples, llmMs);
-    pushMetric(current.latencySamples, job.sttFinalMs + llmMs);
+    finishLine(current, job, translatedText, llmMs);
+  }
+
+  function finishLine(current, job, translatedText, llmMs) {
+    const latencyMs = now() - job.startedAt;
+    pushMetric(current.latencySamples, latencyMs);
     current.linesEmitted += 1;
     settle(current, job.seq, {
       sessionId: current.id,
@@ -287,7 +277,7 @@ function createTranslationSession(dependencies) {
       translatedText: translatedText.trim(),
       sourceLanguage: current.sourceLanguage,
       targetLanguage: current.targetLanguage,
-      latencyMs: job.sttFinalMs + llmMs,
+      latencyMs,
       sttMs: job.sttFinalMs,
       llmMs,
       emittedAtIso: new Date().toISOString()
@@ -296,7 +286,7 @@ function createTranslationSession(dependencies) {
 
   function handleSpeechStarted(current, itemId, seq) {
     const item = itemState(current, itemId, seq);
-    if (!item.speechStartedAt) {
+    if (item.speechStartedAt === null) {
       item.speechStartedAt = now();
     }
   }
@@ -304,10 +294,10 @@ function createTranslationSession(dependencies) {
   function handlePartial(current, itemId, text, seq) {
     const item = itemState(current, itemId, seq);
     const at = now();
-    if (!item.speechStartedAt) {
+    if (item.speechStartedAt === null) {
       item.speechStartedAt = at;
     }
-    if (!item.firstPartialAt) {
+    if (item.firstPartialAt === null) {
       item.firstPartialAt = at;
       pushMetric(current.firstPartialSamples, at - item.speechStartedAt);
     }
@@ -319,24 +309,34 @@ function createTranslationSession(dependencies) {
     item.done = true;
     current.items.delete(itemId);
     const at = now();
-    const sttFinalMs = Math.max(0, at - (item.speechStartedAt || at));
+    const sttFinalMs = Math.max(0, at - (item.speechStartedAt ?? at));
 
-    const previous = current.recentOriginals[current.recentOriginals.length - 1];
-    const text = dedupeAgainstPrevious(previous, rawText);
-    if (!text || text.length < MIN_STT_CHARS) {
+    // Cada item do Realtime ou janela do Whisper contém fala distinta.
+    const text = rawText.trim();
+    if (!text) {
       emitPartial(current, itemId, "");
       settle(current, seq, null);
       return;
     }
 
     pushMetric(current.sttFinalSamples, sttFinalMs);
+    const job = { itemId, seq, text, sttFinalMs, startedAt: item.speechStartedAt ?? at,
+      context: current.recentOriginals.slice(-CONTEXT_LINES) };
+    if (!current.translate) {
+      finishLine(current, job, "", 0);
+      return;
+    }
     current.recentOriginals.push(text);
     if (current.recentOriginals.length > CONTEXT_LINES + 2) {
       current.recentOriginals.shift();
     }
-    // Mostra a frase final em inglês enquanto a tradução não chega.
+    // Mantém o original visível durante a tradução.
     emitPartial(current, itemId, text);
-    current.translationQueue.push({ itemId, seq, text, sttFinalMs });
+    if (current.translationQueue.length >= 8) {
+      emitError("TRANSLATION_BACKLOG", "Tradução atrasada. Mantendo apenas o original dos trechos pendentes.", current.id);
+      finishLine(current, current.translationQueue.shift(), "", 0);
+    }
+    current.translationQueue.push(job);
     pumpTranslations(current);
   }
 
@@ -368,29 +368,30 @@ function createTranslationSession(dependencies) {
       DEFAULT_SOURCE_LANGUAGE
     );
     const targetLanguage = normalizeLanguage(payload.targetLanguage || prefs.targetLanguage, "pt");
-    if (targetLanguage === "auto" || sourceLanguage === targetLanguage) {
+    const local = payload.liveEngine === "whisper";
+    const translate = payload.translateLive !== false && sourceLanguage !== targetLanguage;
+    if (targetLanguage === "auto") {
       throw new Error("Origem e destino precisam ser idiomas diferentes. Ajuste em Configuracoes > Traducao.");
     }
 
     const flags = getEffectiveFlags ? getEffectiveFlags() : {};
     const privacy = settingsStore?.getPublicLlmSettings?.()?.privacy;
-    if (flags.forceLocalOnly || privacy?.allowCloudProcessingForMeetings === false) {
+    if (payload.useCloud && (flags.forceLocalOnly || privacy?.allowCloudProcessingForMeetings === false)) {
       throw new Error(
         "Legendas ao vivo exigem processamento em nuvem. Ative em Configuracoes > IA e modelos."
       );
     }
-    if (!getOpenAiApiKey?.()) {
+    if (!local && !getOpenAiApiKey?.()) {
       throw new Error(
         "Legendas ao vivo usam a transcricao em streaming da OpenAI. Configure a chave OpenAI em Configuracoes > IA e modelos."
       );
     }
 
-    const audioProfile = settingsStore?.getAudioCapture
-      ? settingsStore.getAudioCapture()
-      : { mode: "system_loopback" };
-
+    const audioProfile = { mode: payload.liveCapture };
     const current = {
-      id: require("node:crypto").randomUUID(),
+      id: payload.sessionId,
+      translate,
+      useCloud: payload.useCloud,
       sourceLanguage,
       targetLanguage,
       audioProfile,
@@ -418,13 +419,13 @@ function createTranslationSession(dependencies) {
         sessionType: "translation",
         consentAccepted: true,
         consentTextVersion: payload.consentTextVersion,
-        useCloud: true,
-        sttProvider: STT_PROVIDER
+        useCloud: current.useCloud,
+        sttProvider: local ? "whisper" : STT_PROVIDER
       });
     }
-    tokenUsageTracker.setSessionCloud(current.id, true);
+    if (dependencies.primary) tokenUsageTracker.setSessionCloud(current.id, current.useCloud);
 
-    sttClient = createSttClient({
+    const clientOptions = {
       logger,
       language: sourceLanguage,
       sessionModel: prefs.realtimeModel || "gpt-realtime-1.5",
@@ -447,7 +448,9 @@ function createTranslationSession(dependencies) {
         logger.warn("Realtime STT error", { message: error.message });
         emitError("TRANSLATION_STT_STREAM", error.message, current.id);
       }
-    });
+    };
+    sttClient = local ? createLiveWhisper(dependencies.whisperCliManager, clientOptions)
+      : createSttClient(clientOptions);
     sttClient.start();
 
     if (audioCaptureMeter?.start) {
@@ -464,7 +467,7 @@ function createTranslationSession(dependencies) {
       source: sourceLanguage,
       target: targetLanguage,
       captureMode: audioProfile.mode,
-      sttProvider: STT_PROVIDER
+      sttProvider: local ? "whisper" : STT_PROVIDER
     });
 
     return {
@@ -487,7 +490,7 @@ function createTranslationSession(dependencies) {
     if (translationOverlayWindow) {
       translationOverlayWindow.hide();
     }
-    if (current) {
+    if (current && dependencies.primary) {
       tokenUsageTracker.clearSession(current.id);
     }
     logger.info("Translation session stopped", { sessionId: current?.id });
@@ -511,12 +514,12 @@ function createTranslationSession(dependencies) {
       avgLatencyMs: average(session.latencySamples),
       maxLatencyMs: session.latencySamples.length ? Math.max(...session.latencySamples) : 0,
       linesEmitted: session.linesEmitted,
-      useCloud: true,
+      useCloud: session.useCloud,
       overlayVisible: Boolean(translationOverlayWindow?.isVisible?.())
     };
   }
 
-  /** PCM16 mono 24 kHz vindo do renderer (frames de 100 ms). */
+  /** PCM16 mono de 16 ou 24 kHz vindo do renderer. */
   function ingestAudioFrame(pcm) {
     if (!session || !sttClient) {
       return false;
@@ -529,7 +532,115 @@ function createTranslationSession(dependencies) {
     stop,
     getStatus,
     ingestAudioFrame,
-    isActive: () => Boolean(session)
+    async flush() {
+      const current = session;
+      let timer;
+      try {
+        await Promise.race([
+          sttClient?.flush?.(),
+          new Promise(resolve => { timer = setTimeout(resolve, 15000); })
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+      const deadline = Date.now() + (localTranslate ? 15000 : 4000);
+      while (session === current && (current.items.size || current.inFlight || current.translationQueue.length) && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      if (session === current && (current.items.size || current.inFlight || current.translationQueue.length)) {
+        emitError("LIVE_TIMEOUT", "Tempo esgotado ao finalizar. Alguns trechos podem estar incompletos.", current.id);
+      }
+    }
+  };
+}
+
+// Um canal por fonte mantém voz, contexto, sequência e detecção de pausas independentes.
+function createTranslationSession(dependencies) {
+  const channels = new Map();
+  let sessionId;
+  let captureMode;
+
+  function start(payload) {
+    if (channels.size) throw new Error("Live já ativo.");
+    const prefs = dependencies.settingsStore.getTranslationPrefs?.() || {};
+    const options = { ...prefs, ...payload };
+    captureMode = options.liveCapture || dependencies.settingsStore.getAudioCapture?.()?.mode || "system_loopback";
+    const sources = captureMode === "both" ? ["system_loopback", "microphone"] : [captureMode];
+    sessionId = require("node:crypto").randomUUID();
+    if (options.liveEngine === "whisper") {
+      const runtime = dependencies.whisperCliManager?.getStatus();
+      if (!runtime?.binaryPath || !runtime.modelPath) {
+        throw new Error("Instale o Whisper e um modelo em Configurações → Tradução.");
+      }
+    }
+    const languageFor = source => source === "microphone"
+      ? options.microphoneLanguage || options.sourceLanguage : options.sourceLanguage;
+    const needsTranslation = options.translateLive !== false &&
+      sources.some(source => normalizeLanguage(languageFor(source), DEFAULT_SOURCE_LANGUAGE) !== (options.targetLanguage || "pt"));
+    const localTranslate = needsTranslation && options.liveTranslator === "llama"
+      ? createLocalTranslator(dependencies.llamaServerManager) : undefined;
+    const useCloud = options.liveEngine !== "whisper" || (needsTranslation && !localTranslate);
+    let started;
+    try {
+      for (const source of sources) {
+        const channel = createChannel({
+          ...dependencies,
+          localTranslate,
+          primary: !started,
+          consentAuditStore: started ? undefined : dependencies.consentAuditStore,
+          audioCaptureMeter: started ? undefined : dependencies.audioCaptureMeter,
+          translationOverlayWindow: started ? undefined : dependencies.translationOverlayWindow,
+          emitRendererEvent(event, data) {
+            const itemId = sources.length > 1 && data.itemId ? source + ":" + data.itemId : data.itemId;
+            dependencies.emitRendererEvent(event, { ...data, source, itemId });
+          }
+        });
+        channels.set(source, channel);
+        started = channel.start({ ...options, liveCapture: source, sourceLanguage: languageFor(source), sessionId, useCloud });
+      }
+      return { ...started, captureMode };
+    } catch (error) {
+      stop();
+      throw error;
+    }
+  }
+
+  function stop() {
+    for (const channel of channels.values()) channel.stop();
+    channels.clear();
+    return { sessionId, status: "stopped" };
+  }
+
+  function getStatus() {
+    const states = [...channels.values()].map(channel => channel.getStatus());
+    if (!states.length) return { active: false };
+    const connection = states.find(state => state.connection !== "live")?.connection || "live";
+    const result = { ...states[0], captureMode, connection,
+      linesEmitted: states.reduce((sum, state) => sum + state.linesEmitted, 0),
+      useCloud: states.some(state => state.useCloud) };
+    for (const key of ["firstPartialMs", "sttFinalMs", "llmMs", "avgLatencyMs"]) {
+      result[key] = average(states.map(state => state[key]).filter(Boolean));
+    }
+    result.maxLatencyMs = Math.max(...states.map(state => state.maxLatencyMs));
+    return result;
+  }
+
+  return {
+    start, stop, getStatus,
+    async finish() {
+      const id = sessionId;
+      try {
+        await Promise.all([...channels.values()].map(channel => channel.flush()));
+      } finally {
+        if (id === sessionId) stop();
+      }
+      return { sessionId: id, status: "stopped" };
+    },
+    isActive: () => channels.size > 0,
+    ingestAudioFrame(pcm, source = captureMode, id = sessionId) {
+      if (id !== sessionId) return false;
+      return channels.get(source)?.ingestAudioFrame(pcm) ?? false;
+    }
   };
 }
 

@@ -1,4 +1,14 @@
-// Live translation mode (G4)
+export type LiveSource = "system_loopback" | "microphone";
+export type LiveCapture = LiveSource | "both";
+export type LiveEngine = "realtime" | "whisper";
+
+export interface LivePreferences {
+  liveCapture?: LiveCapture;
+  liveEngine?: LiveEngine;
+  translateLive?: boolean;
+  liveTranslator?: "cloud" | "llama";
+  microphoneLanguage?: TranslationLanguageCode;
+}
 
 export type TranslationLanguageCode =
   | "auto"
@@ -9,8 +19,7 @@ export type TranslationLanguageCode =
   | "de"
   | "it";
 
-export interface TranslationSessionStartRequest {
-  /** Ignorado: a legenda ao vivo transcreve sempre em inglês. */
+export interface TranslationSessionStartRequest extends LivePreferences {
   sourceLanguage?: TranslationLanguageCode;
   targetLanguage: TranslationLanguageCode;
   /** Obrigatório para iniciar captura (auditoria §12.7) */
@@ -29,6 +38,7 @@ export interface TranslationSessionStopResponse {
 }
 
 export interface TranslationLineEvent {
+  source?: LiveSource;
   sessionId: string;
   /** Mesmo id do parcial que esta linha substitui. */
   itemId?: string;
@@ -44,11 +54,13 @@ export interface TranslationLineEvent {
   emittedAtIso: string;
 }
 
-/** Texto em inglês ainda em transcrição; `text` vazio remove o parcial. */
+/** Texto original ainda em transcrição; `text` vazio remove o parcial. */
 export interface TranslationPartialEvent {
+  source?: LiveSource;
   sessionId: string;
   itemId: string;
   text: string;
+  translatedText?: string;
   emittedAtIso: string;
 }
 
@@ -59,7 +71,7 @@ export type TranslationConnectionState =
   | "error"
   | "closed";
 
-export interface TranslationPrefs {
+export interface TranslationPrefs extends LivePreferences {
   sourceLanguage: TranslationLanguageCode;
   targetLanguage: TranslationLanguageCode;
   overlayFontSize: number;

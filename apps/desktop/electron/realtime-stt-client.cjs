@@ -30,7 +30,7 @@ function buildSessionUpdate({ model, language }) {
             type: "server_vad",
             threshold: 0.5,
             prefix_padding_ms: 300,
-            silence_duration_ms: 500
+            silence_duration_ms: 320
           },
           noise_reduction: { type: "near_field" }
         }
@@ -68,6 +68,7 @@ function createRealtimeSttClient(options) {
   let attempts = 0;
   let nextSeq = 0;
   const items = new Map();
+  const waiting = [];
 
   function sendSessionUpdate(ws) {
     if (!ws || configured) return;
@@ -106,6 +107,7 @@ function createRealtimeSttClient(options) {
         ready = true;
         attempts = 0;
         setStatus("live");
+        for (const frame of waiting.splice(0)) sendAudio(frame);
         return;
       case "input_audio_buffer.speech_started": {
         if (!event.item_id) return;
@@ -139,6 +141,7 @@ function createRealtimeSttClient(options) {
         return;
       }
       case "error":
+        if (!ready) setStatus("error");
         callbacks.onError(new Error(event.error?.message || "Erro no streaming de transcricao."));
         return;
       default:
@@ -195,6 +198,7 @@ function createRealtimeSttClient(options) {
     }
     const delay = RECONNECT_DELAYS_MS[attempts];
     attempts += 1;
+    items.clear();
     setStatus("reconnecting");
     logger.info("Realtime STT reconnecting", { code, attempt: attempts, delay });
     schedule(() => {
@@ -211,9 +215,14 @@ function createRealtimeSttClient(options) {
     connect();
   }
 
-  /** Recebe PCM16 mono 24 kHz. Frames com a conexao caida sao descartados. */
+  /** Guarda até dois segundos durante a abertura ou reconexão. */
   function sendAudio(pcmBuffer) {
-    if (!active || !ready || !socket) return false;
+    if (!active) return false;
+    if (!ready || !socket) {
+      if (waiting.length === 50) waiting.shift();
+      waiting.push(pcmBuffer);
+      return false;
+    }
     const audio = Buffer.from(pcmBuffer).toString("base64");
     try {
       socket.send(JSON.stringify({ type: "input_audio_buffer.append", audio }));
@@ -225,6 +234,7 @@ function createRealtimeSttClient(options) {
 
   function stop() {
     active = false;
+    waiting.length = 0;
     ready = false;
     items.clear();
     const ws = socket;
@@ -243,6 +253,12 @@ function createRealtimeSttClient(options) {
     start,
     stop,
     sendAudio,
+    async flush() {
+      if (!active || !ready) return;
+      // Fecha a última fala pelo VAD, sem forçar commit de um buffer vazio.
+      sendAudio(Buffer.alloc(48000 * 0.4));
+      await new Promise(resolve => setTimeout(resolve, 400));
+    },
     isReady: () => ready
   };
 }

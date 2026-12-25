@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import type { TranslationLanguageCode, TranslationPrefs } from "@clone-perssua/shared-types";
+import type { TranslationPrefs } from "@clone-perssua/shared-types";
 import { buildModelOptions, isRealtimeSessionModel, isTranscriptionModel } from "../lib/modelOptions";
+import { LiveOptions } from "./LiveOptions";
 import { ModelCombobox } from "./ModelCombobox";
 import { TranscriptionPacksSettings } from "./TranscriptionPacksSettings";
 
@@ -10,18 +11,6 @@ const C = {
   success: "#22c55e",
   border: "#2e2e2e",
 };
-
-const SOURCE_OPTIONS: { value: TranslationLanguageCode; label: string }[] = [
-  { value: "en", label: "Inglês" },
-  { value: "pt", label: "Português" },
-  { value: "es", label: "Espanhol" },
-  { value: "fr", label: "Francês" },
-  { value: "de", label: "Alemão" },
-  { value: "it", label: "Italiano" },
-  { value: "auto", label: "Automático" },
-];
-
-const TARGET_OPTIONS = SOURCE_OPTIONS.filter((option) => option.value !== "auto");
 
 interface TranslationSettingsProps {
   inputStyle: React.CSSProperties;
@@ -89,36 +78,7 @@ export function TranslationSettings({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <label style={{ color: C.textMuted, fontSize: 12 }}>Idioma origem</label>
-      <select
-        value={prefs.sourceLanguage || "en"}
-        onChange={(e) =>
-          setPrefs({ ...prefs, sourceLanguage: e.target.value as TranslationLanguageCode })
-        }
-        onMouseDown={(e) => e.stopPropagation()}
-        style={{ ...inputStyle, userSelect: "auto", WebkitUserSelect: "auto" } as React.CSSProperties}
-      >
-        {SOURCE_OPTIONS.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <label style={{ color: C.textMuted, fontSize: 12 }}>Idioma destino</label>
-      <select
-        value={prefs.targetLanguage}
-        onChange={(e) =>
-          setPrefs({ ...prefs, targetLanguage: e.target.value as TranslationLanguageCode })
-        }
-        onMouseDown={(e) => e.stopPropagation()}
-        style={{ ...inputStyle, userSelect: "auto", WebkitUserSelect: "auto" } as React.CSSProperties}
-      >
-        {TARGET_OPTIONS.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      <LiveOptions prefs={prefs} onChange={setPrefs} />
       <button type="button" style={secondaryBtn} disabled={loadingModels} onClick={() => void refreshModels()}>
         {loadingModels ? "Consultando OpenAI…" : "Atualizar modelos da OpenAI"}
       </button>
@@ -195,8 +155,7 @@ export function TranslationSettings({
 
       <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 16, marginTop: 8 }}>
         <p style={{ color: C.textMuted, fontSize: 12, margin: "0 0 12px", lineHeight: 1.5 }}>
-          Os pacotes Whisper abaixo são usados na transcrição de reuniões gravadas (local, sem
-          tempo real), não nas legendas ao vivo.
+          O Live e as reuniões usam o modelo Whisper instalado. Para menor atraso, comece com o modelo base.
         </p>
         <TranscriptionPacksSettings
           inputStyle={inputStyle}

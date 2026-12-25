@@ -68,6 +68,7 @@ test("sends GA transcription session update with English and server VAD", () => 
   assert.equal(update.session.audio.input.transcription.language, "en");
   assert.equal(update.session.audio.input.format.rate, 24000);
   assert.equal(update.session.audio.input.turn_detection.type, "server_vad");
+  assert.equal(update.session.audio.input.turn_detection.silence_duration_ms, 320);
 });
 
 test("uses the configured realtime and transcription models", () => {
@@ -116,8 +117,9 @@ test("audio is only sent once the session is live", () => {
   assert.equal(client.sendAudio(Buffer.from([1, 2, 3, 4])), false);
   goLive(socket);
   assert.equal(client.sendAudio(Buffer.from([1, 2, 3, 4])), true);
-  const append = socket.sent.find((m) => m.type === "input_audio_buffer.append");
-  assert.equal(append.audio, Buffer.from([1, 2, 3, 4]).toString("base64"));
+  const sent = socket.sent.filter((m) => m.type === "input_audio_buffer.append");
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].audio, Buffer.from([1, 2, 3, 4]).toString("base64"));
 });
 
 test("reconnect follows backoff and gives up after the last delay", () => {
