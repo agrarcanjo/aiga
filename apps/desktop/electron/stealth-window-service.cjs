@@ -297,10 +297,11 @@ function createStealthWindowService(dependencies) {
   }
 
   /**
-   * Em stealth, confia na proteção de captura sem ocultar a janela.
+   * No seletor interativo a janela sai da frente para deixar a área de trabalho livre.
+   * Em capturas comuns no modo stealth, a proteção dispensa ocultar a janela.
    * Fora do stealth, mantém a ocultação para não incluir o AIGA no print.
    */
-  function hideForExternalCapture() {
+  function hideForExternalCapture({ forSelection = false } = {}) {
     presentationGeneration++;
     const windowRef = getMainWindow();
     if (!windowRef || windowRef.isDestroyed()) {
@@ -315,7 +316,7 @@ function createStealthWindowService(dependencies) {
     };
 
     try {
-      if (isStealthEnabled && currentHardening !== "off") {
+      if (!forSelection && isStealthEnabled && currentHardening !== "off") {
         setContentProtection(windowRef, true);
         logger.info?.("Screenshot window preparation", { strategy: "content-protection", hiddenForCapture: false, fullStealth: isFullStealthActive });
         return { ...snapshot, hiddenForCapture: false };

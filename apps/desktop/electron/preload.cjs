@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("desktopApi", {
   getScreenshotQueue: () => ipcRenderer.invoke("screenshot:queue:get"),
   clearScreenshotQueue: () => ipcRenderer.invoke("screenshot:queue:clear"),
   listDisplays: () => ipcRenderer.invoke("screenshot:displays:list"),
+  selectScreenRegion: (payload) => ipcRenderer.invoke("screenshot:region:select", payload),
   saveScreenCapture: (payload) => ipcRenderer.invoke("screenshot:capture:save", payload),
   addAudio: (payload) => ipcRenderer.invoke("audio:add", payload),
   removeAudio: (payload) => ipcRenderer.invoke("audio:remove", payload),

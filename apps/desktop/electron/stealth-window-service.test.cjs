@@ -119,3 +119,12 @@ test("non-stealth capture retains hiding and full stealth stays hidden", () => {
   assert.equal(service.hideForExternalCapture().hiddenForCapture, false);
   assert.equal(service.getWindowDiagnostics().visible, false);
 });
+
+test("seletor visual oculta a janela do AIGA até a restauração", () => {
+  const { service } = setup();
+  service.setStealthMode({ enabled: true, hardening: "safe" });
+  const snapshot = service.hideForExternalCapture({ forSelection: true });
+  assert.equal(service.getWindowDiagnostics().visible, false);
+  service.restoreAfterExternalCapture(snapshot);
+  assert.equal(service.getWindowDiagnostics().visible, true);
+});

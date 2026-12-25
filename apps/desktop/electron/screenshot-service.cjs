@@ -37,17 +37,16 @@ function resolveTargetDisplays(screenCapture) {
     });
   }
 
-  if (mode === "specific_display" && screenCapture?.displayId) {
+  if ((mode === "specific_display" || mode === "area") && screenCapture?.displayId) {
     const selected = displays.find((d) => String(d.id) === String(screenCapture.displayId));
-    if (selected) {
-      return [selected];
-    }
+    if (!selected) throw new Error("Tela desconectada. Selecione outra tela nas configurações.");
+    return [selected];
   }
 
   return [primary];
 }
 
-function selectRegionOnDisplay(display, thumbnail) {
+function selectRegionOnDisplay(display, thumbnail, { save = false, initial } = {}) {
   return new Promise((resolve, reject) => {
     const requestId = randomUUID();
     let settled = false;
@@ -75,9 +74,6 @@ function selectRegionOnDisplay(display, thumbnail) {
       }
     });
 
-    // O overlay precisa aparecer localmente para permitir a seleção. A imagem
-    // usada como fundo já foi capturada antes da criação desta janela.
-    overlay.setContentProtection(false);
     overlay.setAlwaysOnTop(true, "screen-saver");
 
     function cleanup() {
@@ -95,24 +91,29 @@ function selectRegionOnDisplay(display, thumbnail) {
       else resolve(value);
     }
 
-    function matches(payload) {
-      return payload?.requestId === requestId;
+    function matches(event, payload) {
+      return event.sender === overlay.webContents && payload?.requestId === requestId;
     }
 
     function onReady(event, payload) {
-      if (!matches(payload)) return;
-      event.sender.send("region-selection:background", thumbnail.toDataURL());
+      if (!matches(event, payload)) return;
+      event.sender.send("region-selection:background", {
+        dataUrl: thumbnail.toDataURL(), size: thumbnail.getSize(), save, initial
+      });
       overlay.show();
       overlay.focus();
     }
 
-    function onComplete(_event, payload) {
-      if (!matches(payload)) return;
-      finish(normalizeCropRegion(payload.region));
+    function onComplete(event, payload) {
+      if (!matches(event, payload)) return;
+      const r = payload.region;
+      if (!r || ![r.x, r.y, r.width, r.height].every(Number.isFinite) ||
+          r.width <= 0 || r.height <= 0 || r.x < 0 || r.y < 0 || r.x >= 1 || r.y >= 1) return;
+      finish(normalizeCropRegion(r));
     }
 
-    function onCancel(_event, payload) {
-      if (!matches(payload)) return;
+    function onCancel(event, payload) {
+      if (!matches(event, payload)) return;
       const error = new Error("Seleção de área cancelada.");
       error.code = "REGION_SELECTION_CANCELLED";
       finish(null, error);
@@ -121,6 +122,7 @@ function selectRegionOnDisplay(display, thumbnail) {
     ipcMain.on("region-selection:ready", onReady);
     ipcMain.on("region-selection:complete", onComplete);
     ipcMain.on("region-selection:cancel", onCancel);
+    overlay.webContents.on("render-process-gone", () => finish(null, new Error("O seletor de área foi interrompido.")));
     overlay.on("closed", () => {
       if (!settled) {
         const error = new Error("Seleção de área cancelada.");
@@ -140,25 +142,19 @@ function findSourceForDisplay(sources, display) {
     return byId;
   }
 
-  // Fallback: match by label when display_id is empty (alguns builds Windows).
-  const labelHints = [
-    String(display.id),
-    `Display ${display.id}`,
-    `Screen ${display.id}`
-  ];
-  return (
-    sources.find((source) =>
-      labelHints.some((hint) => source.name.toLowerCase().includes(hint.toLowerCase()))
-    ) || null
-  );
+  // Sem ID, apenas uma tela e uma fonte permitem identificação sem ambiguidade.
+  if (sources.length === 1 && !sources[0].display_id && screen.getAllDisplays().length === 1) {
+    return sources[0];
+  }
+  return null;
 }
 
 function normalizeCropRegion(region) {
   const raw = region || {};
-  const x = Math.min(0.9, Math.max(0, Number(raw.x) || 0));
-  const y = Math.min(0.9, Math.max(0, Number(raw.y) || 0));
-  const width = Math.min(1 - x, Math.max(0.1, Number(raw.width) || 1 - x));
-  const height = Math.min(1 - y, Math.max(0.1, Number(raw.height) || 1 - y));
+  const x = Math.min(0.999999, Math.max(0, Number(raw.x) || 0));
+  const y = Math.min(0.999999, Math.max(0, Number(raw.y) || 0));
+  const width = Math.min(1 - x, Math.max(0.000001, Number(raw.width) || 1 - x));
+  const height = Math.min(1 - y, Math.max(0.000001, Number(raw.height) || 1 - y));
   const rounded = (value) => Math.round(value * 1_000_000) / 1_000_000;
   return { x: rounded(x), y: rounded(y), width: rounded(width), height: rounded(height) };
 }
@@ -174,8 +170,8 @@ function cropThumbnail(thumbnail, region) {
   const normalized = normalizeCropRegion(region);
   const x = Math.min(size.width - 1, Math.round(normalized.x * size.width));
   const y = Math.min(size.height - 1, Math.round(normalized.y * size.height));
-  const width = Math.max(1, Math.min(size.width - x, Math.round(normalized.width * size.width)));
-  const height = Math.max(1, Math.min(size.height - y, Math.round(normalized.height * size.height)));
+  const width = Math.max(1, Math.min(size.width - x, Math.round((normalized.x + normalized.width) * size.width) - x));
+  const height = Math.max(1, Math.min(size.height - y, Math.round((normalized.y + normalized.height) * size.height) - y));
   return thumbnail.crop({ x, y, width, height });
 }
 
@@ -207,50 +203,57 @@ function createScreenshotService(options) {
     }
   }
 
-  async function captureScreenshot(payload = {}) {
-    ensureCapturesDir();
+  let busy = false;
 
-    const windowSnapshot =
-      typeof stealthWindowService?.hideForExternalCapture === "function"
-        ? stealthWindowService.hideForExternalCapture()
-        : null;
-
-    if (windowSnapshot && windowSnapshot.hiddenForCapture !== false) {
-      await delay(CAPTURE_HIDE_SETTLE_MS);
-    }
-
+  async function withScreenSources(config, work) {
+    if (busy) throw new Error("Já existe uma captura em andamento.");
+    const displays = resolveTargetDisplays(config);
+    if (!displays.length) throw new Error("Nenhuma tela disponível para captura.");
+    busy = true;
+    let snapshot;
     try {
-      return await performScreenCapture(payload);
+      snapshot = stealthWindowService?.hideForExternalCapture?.({ forSelection: config.mode === "area" });
+      if (snapshot && snapshot.hiddenForCapture !== false) await delay(CAPTURE_HIDE_SETTLE_MS);
+      const dimension = key => Math.max(...displays.map(d => Math.round(d.size[key] * (d.scaleFactor || 1))));
+      const sources = await desktopCapturer.getSources({
+        types: ["screen"],
+        thumbnailSize: { width: dimension("width"), height: dimension("height") }
+      });
+      const targets = displays.map(display => {
+        const source = findSourceForDisplay(sources, display);
+        if (!source || source.thumbnail.isEmpty?.()) {
+          throw new Error("Não foi possível capturar a tela selecionada. Confira as permissões de captura.");
+        }
+        return { display, thumbnail: source.thumbnail };
+      });
+      return await work(targets);
     } finally {
-      if (typeof stealthWindowService?.restoreAfterExternalCapture === "function") {
-        stealthWindowService.restoreAfterExternalCapture(windowSnapshot);
-      }
+      busy = false;
+      stealthWindowService?.restoreAfterExternalCapture?.(snapshot);
     }
   }
 
-  async function performScreenCapture(payload = {}) {
-    const screenCapture =
-      typeof settingsStore?.getScreenCapture === "function"
-        ? settingsStore.getScreenCapture()
-        : { mode: "primary", displayId: "" };
-
-    const targetDisplays = resolveTargetDisplays(screenCapture);
-    if (targetDisplays.length === 0) {
-      throw new Error("Nenhuma tela disponivel para captura.");
+  // A configuração devolve somente coordenadas. Nenhuma imagem entra na fila ou no disco.
+  async function selectScreenRegion({ displayId, initial }) {
+    try {
+      return await withScreenSources({ mode: "area", displayId }, ([{ display, thumbnail }]) =>
+        selectRegionOnDisplay(display, thumbnail, { save: true, initial }));
+    } catch (error) {
+      if (error.code === "REGION_SELECTION_CANCELLED") return null;
+      throw error;
     }
+  }
 
-    const maxWidth = Math.max(...targetDisplays.map((d) => Math.max(1, d.size.width)));
-    const maxHeight = Math.max(...targetDisplays.map((d) => Math.max(1, d.size.height)));
+  async function captureScreenshot(payload = {}) {
+    const saved = settingsStore?.getScreenCapture?.() || { mode: "primary" };
+    const config = payload.source === "region"
+      ? { mode: "area", displayId: ["specific_display", "area"].includes(saved.mode) ? saved.displayId : "" }
+      : saved;
+    return withScreenSources(config, targets => performScreenCapture(payload, config, targets));
+  }
 
-    const sources = await desktopCapturer.getSources({
-      types: ["screen"],
-      thumbnailSize: { width: maxWidth, height: maxHeight }
-    });
-
-    // Evita capturar a fonte virtual "Entire screen" quando houver telas individuais.
-    const individualSources = sources.filter((source) => Boolean(source.display_id));
-    const sourcePool = individualSources.length > 0 ? individualSources : sources;
-
+  async function performScreenCapture(payload, screenCapture, targets) {
+    ensureCapturesDir();
     const createdAtIso = new Date().toISOString();
     const trigger = payload.trigger || "manual";
     const interactiveArea = screenCapture.mode === "area";
@@ -259,37 +262,21 @@ function createScreenshotService(options) {
     const sourceKind = interactiveArea || configuredCropEnabled ? "region" : payload.source || "full";
     const capturedItems = [];
 
-    for (const display of targetDisplays) {
-      let preferredSource = findSourceForDisplay(sourcePool, display);
-
-      // Se ainda nao achou, tenta no pool completo (ultimo recurso).
-      if (!preferredSource) {
-        preferredSource = findSourceForDisplay(sources, display);
-      }
-
-      // Ultimo fallback: tela unica ou primeira fonte individual.
-      if (!preferredSource) {
-        preferredSource = sourcePool[0] || sources[0];
-      }
-
-      if (!preferredSource) {
-        continue;
-      }
-
+    for (const { display, thumbnail } of targets) {
       const captureId = randomUUID();
       const imagePath = path.join(capturesDir, `${captureId}.png`);
       const cropRegion = interactiveArea
-        ? await selectRegionOnDisplay(display, preferredSource.thumbnail)
+        ? await selectRegionOnDisplay(display, thumbnail)
         : configuredCropRegion;
       const cropEnabled = interactiveArea || configuredCropEnabled;
       const capturedImage = cropEnabled
-        ? cropThumbnail(preferredSource.thumbnail, cropRegion)
-        : preferredSource.thumbnail;
+        ? cropThumbnail(thumbnail, cropRegion)
+        : thumbnail;
       const capturedSize =
         typeof capturedImage.getSize === "function" ? capturedImage.getSize() : undefined;
       const originalSize =
-        typeof preferredSource.thumbnail.getSize === "function"
-          ? preferredSource.thumbnail.getSize()
+        typeof thumbnail.getSize === "function"
+          ? thumbnail.getSize()
           : undefined;
       const pngBuffer = capturedImage.toPNG();
       fs.writeFileSync(imagePath, pngBuffer);
@@ -370,6 +357,7 @@ function createScreenshotService(options) {
 
   return {
     captureScreenshot,
+    selectScreenRegion,
     getQueue,
     clearQueue,
     listDisplays

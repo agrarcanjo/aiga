@@ -650,3 +650,14 @@ test("Live encaminha o ID da sessão e a fonte de cada frame PCM no IPC", () => 
   harness.send("translation:audio:frame", new ArrayBuffer(1920), "microphone", "live-b");
   assert.deepEqual(frames, [[1280, "system_loopback", "live-a"], [1920, "microphone", "live-b"]]);
 });
+
+test("IPC preserva recortes menores que 10% na seleção e ao salvar", async () => {
+  const harness = createHarness();
+  const initial = { x: 0.98, y: 0.94, width: 0.02, height: 0.04 };
+  harness.dependencies.screenshotService.selectScreenRegion = options => options.initial;
+  harness.dependencies.settingsStore.savePartial = settings => settings;
+  const cropRegion = await harness.invoke("screenshot:region:select", { initial, displayId: "2" });
+  const result = await harness.invoke("screenshot:capture:save", { mode: "specific_display", displayId: "2", cropRegion });
+  assert.deepEqual(result.screenCapture.cropRegion, initial);
+  await assert.rejects(harness.invoke("screenshot:capture:save", { cropRegion: { ...initial, width: 0 } }));
+});

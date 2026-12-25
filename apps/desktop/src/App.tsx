@@ -4,7 +4,7 @@ import {
   ArrowLeft, ArrowUp, AudioLines, BotMessageSquare, Check, Contrast, Download,
   GripVertical, Images, ChevronDown, Languages, LoaderCircle, Maximize, MessageCircle,
   Mic, MicOff, Minimize, Minus, SendToBack, ScanLine, Settings, Sparkles,
-  Square, TriangleAlert, UsersRound, X, Zap,
+  Square, SquareDashedMousePointer, TriangleAlert, UsersRound, X, Zap,
 } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import type {
@@ -160,7 +160,7 @@ export function App(): JSX.Element {
   const [selectToPrompt, setSelectToPrompt] = useState(false);
 
   // ── Settings — Shortcuts ─────────────────────────────────────────────────
-  const [compatibilityMessage, setCompatibilityMessage] = useState("");
+  const [noticeMessage, setNoticeMessage] = useState("");
   const [captureShortcut, setCaptureShortcut] = useState("Ctrl+E");
   const [pushToTalkShortcut, setPushToTalkShortcut] = useState("Ctrl+D");
 
@@ -200,7 +200,7 @@ export function App(): JSX.Element {
     });
     const unsubChat = window.desktopApi.onChatStreamEvent(handleChatStreamEvent);
     const unsubStealth = window.desktopApi.onStealthStateChanged(handleStealthStateChanged);
-    const unsubCompat = window.desktopApi.onCaptureCompatibilityResult((result) => setCompatibilityMessage(result.message));
+    const unsubCompat = window.desktopApi.onCaptureCompatibilityResult((result) => setNoticeMessage(result.message));
     const unsubQuick = window.desktopApi.onQuickAnalyze((p) => {
       setSettingsOpen(false);
       setAppMode("chat");
@@ -395,19 +395,24 @@ export function App(): JSX.Element {
 
   // ── Screenshot ────────────────────────────────────────────────────────────
 
-  async function handleCapture(): Promise<void> {
+  async function handleCapture(source: "full" | "region" = "full"): Promise<void> {
     try {
-      const r = await window.desktopApi.captureScreenshot({ source: "full" });
-      setScreenshotQueue((q) =>
-        [r, ...q.filter((x) => x.captureId !== r.captureId)].slice(0, 10)
+      const result = await window.desktopApi.captureScreenshot({ source });
+      const items = result.items?.length ? result.items : [result];
+      const ids = items.map(item => item.captureId);
+      setScreenshotQueue(queue =>
+        [...items, ...queue.filter(item => !ids.includes(item.captureId))].slice(0, 10)
       );
       if (quickAnalysis) {
-        await submitAsk(DEFAULT_SCREENSHOT_PROMPT, [r.captureId], [r.previewDataUrl]);
+        await submitAsk(DEFAULT_SCREENSHOT_PROMPT, ids, items.map(item => item.previewDataUrl));
       } else {
-        setPendingScreenshotIds((ids) => [...ids, r.captureId]);
-        setAskText(DEFAULT_SCREENSHOT_PROMPT);
+        setPendingScreenshotIds(previous => [...previous, ...ids]);
+        setAskText(current => current || DEFAULT_SCREENSHOT_PROMPT);
       }
-    } catch { /* silent */ }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Não foi possível capturar a tela.";
+      if (!message.includes("Seleção de área cancelada")) setNoticeMessage(message);
+    }
   }
 
   function removeScreenshot(captureId: string): void {
@@ -788,6 +793,11 @@ export function App(): JSX.Element {
             <IconButton title={`Capturar tela (${captureShortcut})`} onClick={() => void handleCapture()}>
               <ScanLine />
             </IconButton>
+            {!settingsOpen && appMode === "chat" && (
+              <IconButton title="Capturar uma área" onClick={() => void handleCapture("region")}>
+                <SquareDashedMousePointer />
+              </IconButton>
+            )}
             <IconButton
               title={quickAnalysis
                 ? "Envio automático ativo · clique para acumular capturas"
@@ -910,7 +920,7 @@ export function App(): JSX.Element {
           </div>
         </header>
 
-        {compatibilityMessage && <div role="status" aria-live="polite" style={{ padding: "8px 12px", fontSize: 12, color: C.text }}><span>{compatibilityMessage}</span><IconButton title="Fechar aviso" onClick={() => setCompatibilityMessage("")}><X /></IconButton></div>}
+        {noticeMessage && <div role="status" aria-live="polite" style={{ padding: "8px 12px", fontSize: 12, color: C.text }}><span>{noticeMessage}</span><IconButton title="Fechar aviso" onClick={() => setNoticeMessage("")}><X /></IconButton></div>}
         {settingsOpen ? (
           <div
             style={

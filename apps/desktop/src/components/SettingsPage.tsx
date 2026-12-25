@@ -198,6 +198,7 @@ export function SettingsPage({
   onQuickAnalysisChange,
   onSettingsChanged,
 }: SettingsPageProps): JSX.Element {
+  const [javaOpen, setJavaOpen] = useState(false);
   const [tab, setTab] = useState<SettingsTabId>(initialTab);
 
   const [nonStealthModeEnabled, setNonStealthModeEnabled] = useState(false);
@@ -648,8 +649,11 @@ export function SettingsPage({
 
           {tab === "screen" && (
             <div style={{ maxWidth: 560 }}>
-              <ScreenCaptureSettings inputStyle={is} primaryBtn={pb} secondaryBtn={sb} />
-              <CaptureCompatSettings buttonStyle={sb} />
+              <ScreenCaptureSettings />
+              <details className="screen-java" open={javaOpen} onToggle={event => setJavaOpen(event.currentTarget.open)}>
+                <summary>Compatibilidade Java</summary>
+                {javaOpen && <CaptureCompatSettings buttonStyle={sb} />}
+              </details>
             </div>
           )}
 

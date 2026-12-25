@@ -236,10 +236,10 @@ O teste reproduz PCM em blocos de 40 ms e informa a mediana e o percentil 95 do 
 - Valor inicial padrao: Ctrl+E.
 - Cada captura gera um arquivo PNG temporario em userData/captures e entra na fila da UI.
 - A UI mostra preview das ultimas capturas e permite limpar a fila.
-- Em **Configuracoes → Captura tela → Captura de area**, o AIGA se oculta e mostra um overlay
-  escurecido no monitor principal. Arraste para selecionar a regiao ou pressione `Esc` para cancelar.
-- A selecao interativa e a regiao percentual persistente recortam o `NativeImage` antes de gerar o
-  PNG/Base64, reduzindo pixels e bytes enviados ao provider.
+- Para um print avulso, use **Capturar uma área** ao lado do botão de captura no chat. Arraste sobre a imagem da tela, ajuste pelas alças ou mova a seleção. Confirme com **Capturar** ou Enter. Esc cancela e **Refazer** permite desenhar de novo. As setas movem a seleção e Shift acelera o movimento.
+- Em **Configurações → Captura tela**, escolha a tela principal, uma tela específica ou todas as telas. **Tela inteira** usa o monitor completo. **Região fixa** permite desenhar e salvar um recorte para o botão de captura e o atalho. **A cada captura** abre o seletor toda vez em um único monitor.
+- **Selecionar área** e **Ajustar área** nas configurações salvam apenas as coordenadas. A imagem exibida durante a seleção não entra na fila. O recorte é proporcional à resolução e, com **Todas as telas**, aplica-se separadamente a cada monitor usando a tela principal como referência.
+- O botão avulso preserva o padrão de captura. Se o padrão incluir todas as telas, a seleção avulsa abre na principal. A análise automática segue a preferência do chat.
 
 ## Fluxo ASK
 

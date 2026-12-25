@@ -1,99 +1,143 @@
 const { ipcRenderer } = require("electron");
 
-const requestId = new URLSearchParams(globalThis.location.search).get("requestId") || "";
-
 globalThis.addEventListener("DOMContentLoaded", () => {
-  const style = document.createElement("style");
-  style.textContent = `
-    * { box-sizing: border-box; user-select: none; }
-    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; cursor: crosshair; }
-    body { background: #111 center / 100% 100% no-repeat; font-family: Segoe UI, sans-serif; }
-    #shade { position: fixed; inset: 0; background: rgba(0,0,0,.52); }
-    #selection { position: fixed; display: none; border: 2px solid #22c55e;
-      box-shadow: 0 0 0 99999px rgba(0,0,0,.52); background: transparent; }
-    #size { position: fixed; display: none; padding: 4px 7px; border-radius: 4px;
-      color: #fff; background: rgba(15,15,15,.9); font-size: 12px; }
-    #hint { position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
-      padding: 8px 14px; border-radius: 7px; color: #fff; background: rgba(15,15,15,.88);
-      font-size: 13px; pointer-events: none; }
-  `;
-  document.head.append(style);
+  const requestId = new URLSearchParams(location.search).get("requestId");
+  const byId = id => document.getElementById(id);
+  const selection = byId("selection");
+  const actions = byId("actions");
+  const size = byId("size");
+  const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
+  let imageSize;
+  let rect;
+  let drag;
 
-  const shade = document.createElement("div");
-  shade.id = "shade";
-  const selection = document.createElement("div");
-  selection.id = "selection";
-  const size = document.createElement("div");
-  size.id = "size";
-  const hint = document.createElement("div");
-  hint.id = "hint";
-  hint.textContent = "Arraste para selecionar a área · Esc para cancelar";
-  document.body.append(shade, selection, size, hint);
-
-  let start = null;
-
-  function draw(x, y) {
-    if (!start) return null;
-    const left = Math.max(0, Math.min(start.x, x));
-    const top = Math.max(0, Math.min(start.y, y));
-    const right = Math.min(globalThis.innerWidth, Math.max(start.x, x));
-    const bottom = Math.min(globalThis.innerHeight, Math.max(start.y, y));
-    const width = Math.max(0, right - left);
-    const height = Math.max(0, bottom - top);
-    selection.style.display = "block";
-    selection.style.left = `${left}px`;
-    selection.style.top = `${top}px`;
-    selection.style.width = `${width}px`;
-    selection.style.height = `${height}px`;
-    size.style.display = "block";
-    size.style.left = `${Math.min(globalThis.innerWidth - 100, left + 6)}px`;
-    size.style.top = `${Math.min(globalThis.innerHeight - 28, top + height + 6)}px`;
-    size.textContent = `${Math.round(width)} × ${Math.round(height)}`;
-    return { left, top, width, height };
+  for (const edge of ["nw", "n", "ne", "e", "se", "s", "sw", "w"]) {
+    const handle = document.createElement("div");
+    handle.className = "handle";
+    handle.dataset.edge = edge;
+    handle.style.cursor = edge + "-resize";
+    handle.style.left = edge.includes("w") ? "0%" : edge.includes("e") ? "100%" : "50%";
+    handle.style.top = edge.includes("n") ? "0%" : edge.includes("s") ? "100%" : "50%";
+    selection.append(handle);
   }
 
-  globalThis.addEventListener("mousedown", (event) => {
-    if (event.button !== 0) return;
-    start = { x: event.clientX, y: event.clientY };
-    shade.style.display = "none";
-    hint.style.display = "none";
-    draw(event.clientX, event.clientY);
-  });
+  function place(element, x, y) {
+    element.style.left = clamp(x, 4, innerWidth - element.offsetWidth - 4) + "px";
+    element.style.top = clamp(y, 4, innerHeight - element.offsetHeight - 4) + "px";
+  }
 
-  globalThis.addEventListener("mousemove", (event) => {
-    if (start) draw(event.clientX, event.clientY);
-  });
+  function draw() {
+    byId("shade").hidden = byId("hint").hidden = !!rect;
+    selection.hidden = size.hidden = !rect;
+    actions.hidden = !rect || !!drag;
+    if (!rect) return;
+    const { left, top, right, bottom } = rect;
+    Object.assign(selection.style, {
+      left: left + "px", top: top + "px", width: right - left + "px", height: bottom - top + "px"
+    });
+    const sx = imageSize.width / innerWidth;
+    const sy = imageSize.height / innerHeight;
+    size.textContent = (Math.round(right * sx) - Math.round(left * sx)) + " × " +
+      (Math.round(bottom * sy) - Math.round(top * sy)) + " px";
+    const above = top - size.offsetHeight - 10;
+    const below = bottom + 10;
+    const toolbarAbove = below + actions.offsetHeight > innerHeight - 4 && top > actions.offsetHeight + 14;
+    const toolbarY = toolbarAbove ? top - actions.offsetHeight - 10 : below;
+    place(actions, right - actions.offsetWidth, toolbarY);
+    const labelY = toolbarAbove ? toolbarY - size.offsetHeight - 5 : above;
+    place(size, left, labelY < 4 ? top + 9 : labelY);
+  }
 
-  globalThis.addEventListener("mouseup", (event) => {
-    if (!start || event.button !== 0) return;
-    const bounds = draw(event.clientX, event.clientY);
-    start = null;
-    if (!bounds || bounds.width < 8 || bounds.height < 8) {
-      selection.style.display = "none";
-      size.style.display = "none";
-      shade.style.display = "block";
-      hint.style.display = "block";
-      return;
+  function move(bounds, dx, dy) {
+    const x = clamp(dx, -bounds.left, innerWidth - bounds.right);
+    const y = clamp(dy, -bounds.top, innerHeight - bounds.bottom);
+    return { left: bounds.left + x, right: bounds.right + x, top: bounds.top + y, bottom: bounds.bottom + y };
+  }
+
+  function update(event) {
+    if (!drag) return;
+    const { start, edge, bounds } = drag;
+    const x = clamp(event.clientX, 0, innerWidth);
+    const y = clamp(event.clientY, 0, innerHeight);
+    if (edge === "move") {
+      rect = move(bounds, x - start.x, y - start.y);
+    } else if (edge) {
+      rect = { ...bounds };
+      if (edge.includes("w")) rect.left = Math.min(x, bounds.right - 4);
+      if (edge.includes("e")) rect.right = Math.max(x, bounds.left + 4);
+      if (edge.includes("n")) rect.top = Math.min(y, bounds.bottom - 4);
+      if (edge.includes("s")) rect.bottom = Math.max(y, bounds.top + 4);
+    } else {
+      rect = { left: Math.min(start.x, x), right: Math.max(start.x, x),
+        top: Math.min(start.y, y), bottom: Math.max(start.y, y) };
     }
+    draw();
+  }
+
+  document.body.addEventListener("pointerdown", event => {
+    if (!imageSize || event.button !== 0 || drag || actions.contains(event.target)) return;
+    const edge = event.target.dataset.edge || (event.target === selection ? "move" : "");
+    drag = { start: { x: event.clientX, y: event.clientY }, bounds: rect, edge };
+    document.body.setPointerCapture(event.pointerId);
+    update(event);
+  });
+  document.body.addEventListener("pointermove", update);
+  document.body.addEventListener("pointerup", event => {
+    if (!drag || event.button !== 0) return;
+    update(event);
+    if (rect.right - rect.left < 4 || rect.bottom - rect.top < 4) rect = drag.bounds;
+    drag = null;
+    draw();
+  });
+  document.body.addEventListener("pointercancel", () => {
+    if (!drag) return;
+    rect = drag.bounds;
+    drag = null;
+    draw();
+  });
+
+  function confirm() {
+    if (!rect || drag) return;
     ipcRenderer.send("region-selection:complete", {
       requestId,
       region: {
-        x: bounds.left / globalThis.innerWidth,
-        y: bounds.top / globalThis.innerHeight,
-        width: bounds.width / globalThis.innerWidth,
-        height: bounds.height / globalThis.innerHeight,
-      },
+        x: rect.left / innerWidth, y: rect.top / innerHeight,
+        width: (rect.right - rect.left) / innerWidth,
+        height: (rect.bottom - rect.top) / innerHeight
+      }
     });
+  }
+
+  function cancel() {
+    ipcRenderer.send("region-selection:cancel", { requestId });
+  }
+
+  byId("cancel").onclick = cancel;
+  byId("confirm").onclick = confirm;
+  byId("redo").onclick = () => { rect = null; draw(); };
+  globalThis.addEventListener("keydown", event => {
+    if (event.key === "Escape") return cancel();
+    if (event.key === "Enter" && event.target.tagName !== "BUTTON") return confirm();
+    if (!rect || drag || !event.key.startsWith("Arrow")) return;
+    event.preventDefault();
+    const step = event.shiftKey ? 10 : 1;
+    rect = move(rect, event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0,
+      event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0);
+    draw();
   });
 
-  globalThis.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      ipcRenderer.send("region-selection:cancel", { requestId });
+  ipcRenderer.once("region-selection:background", (_event, { dataUrl, size, save, initial }) => {
+    imageSize = size;
+    byId("screen").src = dataUrl;
+    byId("confirm").textContent = save ? "Salvar área" : "Capturar";
+    if (initial) {
+      rect = {
+        left: initial.x * innerWidth, top: initial.y * innerHeight,
+        right: Math.min(1, initial.x + initial.width) * innerWidth,
+        bottom: Math.min(1, initial.y + initial.height) * innerHeight
+      };
     }
-  });
-
-  ipcRenderer.on("region-selection:background", (_event, dataUrl) => {
-    document.body.style.backgroundImage = `url(${JSON.stringify(String(dataUrl)).slice(1, -1)})`;
+    draw();
   });
   ipcRenderer.send("region-selection:ready", { requestId });
 });

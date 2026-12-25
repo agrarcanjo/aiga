@@ -73,6 +73,7 @@ function createShortcutService(options) {
         });
       }
     } catch (error) {
+      if (error?.code === "REGION_SELECTION_CANCELLED") return;
       logger.error("Global capture shortcut failed", {
         message: error instanceof Error ? error.message : "Unknown error"
       });

@@ -1,0 +1,29 @@
+.screen-capture { color: #ebebf2; font-size: 13px; }
+.screen-capture fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
+.screen-row, .screen-preview, .screen-extras { display: flex; align-items: center; gap: 9px; }
+.screen-row { margin-bottom: 9px; font-weight: 600; }
+.screen-heading { margin-top: 22px; }
+.screen-row small { display: flex; align-items: center; gap: 4px; color: #82dcb4; margin-left: auto; }
+.screen-capture select, .screen-capture button {
+  font: inherit; font-weight: 500; color: inherit; background: #242428; border: 1px solid #38383f;
+  padding: 9px 12px; border-radius: 8px; cursor: pointer; color-scheme: dark;
+}
+.screen-capture select { flex: 1; min-width: 0; }
+.screen-capture button { display: inline-flex; justify-content: center; align-items: center; gap: 7px; }
+.screen-capture button:hover:enabled { border-color: #9396ec; }
+.screen-capture button:disabled { opacity: .5; cursor: default; }
+.screen-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.screen-choices button { flex-direction: column; padding: 14px 4px; color: #c5c5d1; }
+.screen-choices button[aria-pressed=true] { background: #2d2c48; color: #cbccff; border-color: #8989ff; }
+.screen-preview { padding: 16px; margin-top: 14px; background: #141416; border-radius: 10px; gap: 16px; flex-wrap: wrap; }
+.screen-preview > div:nth-last-child(2) { flex: 1; min-width: 96px; }
+.screen-capture p { margin: 9px 0 0; font-size: 12px; color: #bcbcc6; line-height: 1.5; }
+.screen-capture p[role=alert] { color: #ffaaa2; }
+.screen-preview p { margin-top: 3px; }
+.monitor-map { width: 100px; max-height: 98px; position: relative; background: #25262c; outline: 1px solid #515263; }
+.monitor-map div { position: absolute; background: #797bff47; outline: 1px solid #a6a8ff; }
+.screen-capture button.screen-primary { background: #554bce; color: white; border-color: #7972f0; }
+.screen-extras { margin-top: 5px; }
+.screen-extras button { border-color: transparent; background: transparent; color: #bbbcdf; padding: 6px 8px; font-size: 12px; }
+.screen-java { margin-top: 20px; border-top: 1px solid #36363a; color: #bdbdc8; font-size: 13px; }
+.screen-java summary { cursor: pointer; padding: 14px 0; }

@@ -763,10 +763,11 @@ export interface DesktopApi {
   disableCaptureCompat(): Promise<import("./capture-compat").CaptureCompatState>;
   version: string;
   ping(payload: DesktopPingRequest): Promise<DesktopPingResponse>;
-  captureScreenshot(payload: ScreenshotCaptureRequest): Promise<ScreenshotCaptureResponse>;
+  captureScreenshot(payload: ScreenshotCaptureRequest): Promise<ScreenshotCaptureResponse & { items?: ScreenshotCaptureResponse[] }>;
   getScreenshotQueue(): Promise<ScreenshotQueueGetResponse>;
   clearScreenshotQueue(): Promise<ScreenshotQueueClearResponse>;
   listDisplays(): Promise<ScreenshotDisplaysListResponse>;
+  selectScreenRegion(options: { displayId?: string; initial?: ScreenCaptureRegion }): Promise<ScreenCaptureRegion | null>;
   saveScreenCapture(payload: Partial<ScreenCaptureSettings>): Promise<{
     screenCapture: ScreenCaptureSettings;
     savedAtIso: string;
