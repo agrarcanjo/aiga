@@ -7,8 +7,12 @@ export interface ModelOption {
 const NON_CHAT_PATTERN =
   /(embed|whisper|transcri|tts|dall-e|moderation|realtime|image|audio|sora|davinci|babbage|search-preview|aqa)/i;
 
+/** Famílias de mídia, voz, robótica e agentes que usam outra API. */
+const SPECIALIZED_PATTERN =
+  /(?:^|-)(?:live|banana|robotics|lyria|genie|veo|decision|antigravity|deep-research|computer-use)(?:-|$)|^gemini-omni-/i;
+
 export function isChatModel(modelId: string): boolean {
-  return !NON_CHAT_PATTERN.test(modelId);
+  return !NON_CHAT_PATTERN.test(modelId) && !SPECIALIZED_PATTERN.test(modelId);
 }
 
 export function isTranscriptionModel(modelId: string): boolean {

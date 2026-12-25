@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { PROFILE_INFO, formatPrice, guideFor, sortByProfile } from "../lib/modelGuide";
 import {
   customModelCandidate,
   filterModelOptions,
@@ -16,6 +17,7 @@ const C = {
   text: "#e5e5e5",
   textMuted: "#888",
   warn: "#f59e0b",
+  success: "#22c55e",
 };
 
 interface ModelComboboxProps {
@@ -25,6 +27,9 @@ interface ModelComboboxProps {
   placeholder?: string;
   loading?: boolean;
   ariaLabel?: string;
+  /** Agrupa modelos de chat por perfil e mostra preço e camada gratuita. */
+  guided?: boolean;
+  recommendedId?: string | null;
 }
 
 type Row = { kind: "option"; option: ModelOption } | { kind: "custom"; id: string };
@@ -57,6 +62,8 @@ export function ModelCombobox({
   placeholder = "Selecione um modelo",
   loading = false,
   ariaLabel = "Modelo",
+  guided = false,
+  recommendedId = null,
 }: ModelComboboxProps): JSX.Element {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -66,13 +73,17 @@ export function ModelCombobox({
   const listRef = useRef<HTMLDivElement | null>(null);
   const listId = useId();
 
+  // Na busca vale a relevância: agrupar faria o Enter escolher outro modelo que não o digitado.
+  const grouped = guided && !query.trim();
+
   const rows = useMemo<Row[]>(() => {
-    const filtered = filterModelOptions(options, query).map(
+    const matches = filterModelOptions(options, query);
+    const filtered = (grouped ? sortByProfile(matches, recommendedId) : matches).map(
       (option): Row => ({ kind: "option", option })
     );
     const custom = customModelCandidate(options, query);
     return custom ? [...filtered, { kind: "custom", id: custom }] : filtered;
-  }, [options, query]);
+  }, [options, query, grouped, recommendedId]);
 
   useEffect(() => {
     if (!open) return;
@@ -91,8 +102,8 @@ export function ModelCombobox({
   }, [open]);
 
   useEffect(() => {
-    if (open) setActive(0);
-  }, [query, open]);
+    setActive(0);
+  }, [query]);
 
   useEffect(() => {
     if (!open) return;
@@ -268,9 +279,37 @@ export function ModelCombobox({
               const id = row.kind === "option" ? row.option.id : row.id;
               const isSelected = row.kind === "option" && id === value;
               const isActive = index === active;
+              const guide = guided && row.kind === "option" ? guideFor(id) : null;
+              const previous = rows[index - 1];
+              const startsGroup =
+                grouped &&
+                guide !== null &&
+                (previous?.kind !== "option" || guideFor(previous.option.id).profile !== guide.profile);
+              const detail = guide
+                ? [
+                    grouped ? "" : PROFILE_INFO[guide.profile].label,
+                    guide.price ? formatPrice(guide.price) : "",
+                    guide.note ?? "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : "";
               return (
+                <Fragment key={`${row.kind}-${id}`}>
+                {startsGroup && guide && (
+                  <div
+                    role="presentation"
+                    style={{
+                      padding: index === 0 ? "6px 10px 4px" : "12px 10px 4px",
+                      color: C.textMuted,
+                      fontSize: 11,
+                    }}
+                  >
+                    <strong style={{ color: C.text }}>{PROFILE_INFO[guide.profile].label}</strong>
+                    {` · ${PROFILE_INFO[guide.profile].use}`}
+                  </div>
+                )}
                 <div
-                  key={`${row.kind}-${id}`}
                   id={`${listId}-${index}`}
                   data-index={index}
                   role="option"
@@ -298,18 +337,48 @@ export function ModelCombobox({
                     {isSelected ? "✓" : ""}
                   </span>
                   {row.kind === "option" ? (
-                    <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      <Highlighted text={id} query={query} />
+                    <span
+                      title={detail ? `${id}\n${detail}` : id}
+                      style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}
+                    >
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        <Highlighted text={id} query={query} />
+                      </span>
+                      {detail && (
+                        <span
+                          style={{
+                            color: C.textMuted,
+                            fontSize: 10,
+                            fontFamily: "system-ui, sans-serif",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {detail}
+                        </span>
+                      )}
                     </span>
                   ) : (
                     <span style={{ flex: 1, color: C.textMuted }}>
                       Usar <code style={{ color: C.text }}>{id}</code>
                     </span>
                   )}
+                  {guided && id === recommendedId && (
+                    <span style={{ color: "#a5b4fc", fontSize: 10, flexShrink: 0 }}>recomendado</span>
+                  )}
+                  {guide?.freeTier !== undefined && (
+                    <span
+                      style={{ color: guide.freeTier ? C.success : C.warn, fontSize: 10, flexShrink: 0 }}
+                    >
+                      {guide.freeTier ? "cota grátis" : "só pago"}
+                    </span>
+                  )}
                   {row.kind === "option" && row.option.unverified && (
-                    <span style={{ color: C.warn, fontSize: 10 }}>não confirmado</span>
+                    <span style={{ color: C.warn, fontSize: 10, flexShrink: 0 }}>não confirmado</span>
                   )}
                 </div>
+                </Fragment>
               );
             })}
           </div>

@@ -29,6 +29,7 @@ function createOpenAiProvider(options) {
     const parts = buildTextAndMediaParts(input.ask, input.screenshots, input.audioItems || []);
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
+      signal: input.signal,
       headers: { Authorization: `Bearer ${input.apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: modelName,
@@ -85,22 +86,28 @@ function createOpenAiProvider(options) {
     logger.info("OpenAI Responses stream completed", { requestId: input.requestId, modelName, outputLength: fullText.length });
   }
 
+  /**
+   * Valida a chave (e se o modelo existe para ela) SEM gerar resposta,
+   * para nao gastar tokens/cota so para testar a conexao.
+   */
   async function testConnection(apiKey, modelId) {
-    const response = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: modelId || defaultModel, input: "Responda somente: OK", max_output_tokens: 16, store: false })
-    });
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`HTTP ${response.status}: ${errText.slice(0, 200)}`);
+    const modelIds = await listModels(apiKey);
+    const wanted = String(modelId || defaultModel).trim();
+    if (wanted && modelIds.length && !modelIds.includes(wanted)) {
+      throw new Error(
+        `Modelo ${wanted} nao esta na lista desta chave. Atualize os modelos ou escolha outro modelo padrao.`
+      );
     }
     return true;
   }
 
   async function listModels(apiKey) {
-    const response = await fetch("https://api.openai.com/v1/models", { headers: { Authorization: `Bearer ${apiKey}` } });
-    if (!response.ok) throw new Error(`HTTP ${response.status} ao listar modelos OpenAI.`);
+    const fetchImpl = options.fetchImpl || fetch;
+    const response = await fetchImpl("https://api.openai.com/v1/models", { headers: { Authorization: `Bearer ${apiKey}` } });
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`HTTP ${response.status} ao listar modelos OpenAI: ${errText.slice(0, 200)}`);
+    }
     const body = await response.json();
     return Array.isArray(body.data) ? body.data.map((item) => item.id).filter(Boolean) : [];
   }

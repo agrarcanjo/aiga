@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createLlmProviderRegistry } = require("./llm-provider-registry.cjs");
 const { createGeminiProvider } = require("./gemini-provider.cjs");
+const { createOpenAiProvider } = require("./openai-provider.cjs");
 const { createAnthropicProvider } = require("./anthropic-provider.cjs");
 
 const logger = { info() {}, warn() {}, error() {} };
@@ -30,10 +31,12 @@ function createRegistry({ listModels, testConnection, savedKeys = {} }) {
   });
 }
 
-test("chave válida com modelo indisponível continua válida", async () => {
+test("chave válida com modelo indisponível continua válida, sem gerar conteúdo", async () => {
+  const generation = [];
   const registry = createRegistry({
     listModels: async () => ["gemini-3.8-flash"],
     testConnection: async () => {
+      generation.push(1);
       throw new Error("[404 Not Found] This model models/gemini-2.5-flash is no longer available");
     }
   });
@@ -43,22 +46,45 @@ test("chave válida com modelo indisponível continua válida", async () => {
   assert.equal(result.modelOk, false);
   assert.match(result.message, /Chave válida/);
   assert.match(result.message, /gemini-2\.5-flash/);
+  assert.match(result.message, /nao esta disponivel/);
+  assert.deepEqual(generation, []);
+});
+
+test("validacao nao gera conteudo mesmo com a cota diaria estourada (429)", async () => {
+  const generation = [];
+  const registry = createRegistry({
+    listModels: async () => ["gemini-3.8-flash"],
+    testConnection: async () => {
+      generation.push(1);
+      throw new Error(
+        "[429 Too Many Requests] You exceeded your current quota, generate_content_free_tier_requests, retry in 17h35m"
+      );
+    }
+  });
+  const result = await registry.checkProvider("gemini", "gemini-3.8-flash", "AIza-nova");
+  assert.deepEqual(result, { ok: true, keyValid: true, modelOk: true, message: "Conexão OK." });
+  assert.deepEqual(generation, []);
 });
 
 test("chave rejeitada pelo provedor é inválida", async () => {
+  const generation = [];
   const registry = createRegistry({
     listModels: async () => {
       throw new Error("HTTP 400 ao listar modelos Gemini: API key not valid");
     },
-    testConnection: async () => true
+    testConnection: async () => {
+      generation.push(1);
+      return true;
+    }
   });
   const result = await registry.checkProvider("gemini", "gemini-3.8-flash", "chave-errada");
   assert.equal(result.ok, false);
   assert.equal(result.keyValid, false);
   assert.match(result.message, /Chave inválida/);
+  assert.deepEqual(generation, []);
 });
 
-test("chave e modelo válidos retornam ok", async () => {
+test("chave e modelo válidos retornam ok, sem gerar conteúdo", async () => {
   const seen = [];
   const registry = createRegistry({
     listModels: async (key) => {
@@ -72,20 +98,21 @@ test("chave e modelo válidos retornam ok", async () => {
   });
   const result = await registry.checkProvider("openai", "gpt-4o-mini", " sk-digitada ");
   assert.deepEqual(result, { ok: true, keyValid: true, modelOk: true, message: "Conexão OK." });
-  assert.deepEqual(seen, [
-    ["list", "sk-digitada"],
-    ["test", "sk-digitada", "gpt-4o-mini"]
-  ]);
+  assert.deepEqual(seen, [["list", "sk-digitada"]]);
 });
 
 test("sem chave digitada usa a chave salva; sem nenhuma, falha sem chamar a API", async () => {
   let calls = 0;
+  const generation = [];
   const registry = createRegistry({
     listModels: async () => {
       calls += 1;
-      return [];
+      return ["claude-x"];
     },
-    testConnection: async () => true,
+    testConnection: async () => {
+      generation.push(1);
+      return true;
+    },
     savedKeys: { anthropic: "sk-ant-salva" }
   });
   assert.equal((await registry.checkProvider("anthropic", "claude-x")).ok, true);
@@ -93,6 +120,7 @@ test("sem chave digitada usa a chave salva; sem nenhuma, falha sem chamar a API"
   assert.equal(missing.keyValid, false);
   assert.match(missing.message, /ausente/);
   assert.equal(calls, 1);
+  assert.deepEqual(generation, []);
 });
 
 test("listProviderModels usa a lista real de cada provedor", async () => {
@@ -159,4 +187,52 @@ test("Anthropic lista modelos com paginação", async () => {
   ]);
   assert.equal(requests[0].headers["x-api-key"], "sk-ant");
   assert.match(requests[1].url, /after_id=claude-sonnet-4-20250514/);
+});
+
+test("testConnection do Gemini valida pela lista, sem generateContent", async () => {
+  const requests = [];
+  const provider = createGeminiProvider({
+    logger,
+    fetchImpl: async (url, init) => {
+      requests.push({ url: String(url), method: init?.method || "GET" });
+      return jsonResponse({
+        models: [{ name: "models/gemini-3.8-flash", supportedGenerationMethods: ["generateContent"] }]
+      });
+    }
+  });
+  assert.equal(await provider.testConnection("AIza-test", "gemini-3.8-flash"), true);
+  await assert.rejects(() => provider.testConnection("AIza-test", "gemini-2.5-flash"), /nao esta na lista/);
+  assert.ok(requests.length >= 2);
+  assert.ok(requests.every((request) => request.url.includes("/v1beta/models")));
+  assert.ok(requests.every((request) => !request.url.includes("generateContent")));
+});
+
+test("testConnection da OpenAI valida pela lista, sem chamar /responses", async () => {
+  const requests = [];
+  const provider = createOpenAiProvider({
+    logger,
+    fetchImpl: async (url, init) => {
+      requests.push({ url: String(url), method: init?.method || "GET" });
+      return jsonResponse({ data: [{ id: "gpt-4o-mini" }] });
+    }
+  });
+  assert.equal(await provider.testConnection("sk-test", "gpt-4o-mini"), true);
+  await assert.rejects(() => provider.testConnection("sk-test", "gpt-indisponivel"), /nao esta na lista/);
+  assert.ok(requests.every((request) => request.url === "https://api.openai.com/v1/models"));
+  assert.ok(requests.every((request) => request.method === "GET"));
+});
+
+test("testConnection da Anthropic valida pela lista, sem chamar /messages", async () => {
+  const requests = [];
+  const provider = createAnthropicProvider({
+    logger,
+    fetchImpl: async (url, init) => {
+      requests.push({ url: String(url), method: init?.method || "GET" });
+      return jsonResponse({ data: [{ id: "claude-sonnet-4-20250514" }], has_more: false });
+    }
+  });
+  assert.equal(await provider.testConnection("sk-ant", "claude-sonnet-4-20250514"), true);
+  await assert.rejects(() => provider.testConnection("sk-ant", "claude-indisponivel"), /nao esta na lista/);
+  assert.ok(requests.every((request) => request.url.startsWith("https://api.anthropic.com/v1/models")));
+  assert.ok(requests.every((request) => request.method === "GET"));
 });

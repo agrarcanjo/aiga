@@ -112,7 +112,9 @@ export function LlmProvidersSettings({
     anthropic: "",
   });
   const [status, setStatus] = useState("");
-  const [testStatus, setTestStatus] = useState<Record<string, string>>({});
+  const [testStatus, setTestStatus] = useState<
+    Record<string, { text: string; tone: "success" | "warn" | "error" }>
+  >({});
   const [available, setAvailable] = useState<Partial<Record<LlmCloudProviderId, string[]>>>({});
   const [loadingModels, setLoadingModels] = useState<Partial<Record<LlmCloudProviderId, boolean>>>({});
   const [localRuntime, setLocalRuntime] = useState<LocalRuntime | null>(null);
@@ -141,10 +143,10 @@ export function LlmProvidersSettings({
           setTestStatus((current) => ({
             ...current,
             [pid]: checked.ok
-              ? "Chave salva e validada"
+              ? { text: "Chave salva · modelo disponível", tone: "success" }
               : checked.keyValid
-                ? checked.message
-                : `Falha ao validar a chave salva: ${checked.message}`,
+                ? { text: checked.message, tone: "warn" }
+                : { text: `Falha ao validar a chave salva: ${checked.message}`, tone: "error" },
           }));
         })
       );
@@ -227,7 +229,9 @@ export function LlmProvidersSettings({
     const keyValid = result.ok || result.keyValid === true;
     setTestStatus((current) => ({
       ...current,
-      [pid]: result.ok ? "Conexão OK" : result.message,
+      [pid]: result.ok
+        ? { text: "Chave válida · modelo disponível", tone: "success" }
+        : { text: result.message, tone: keyValid ? "warn" : "error" },
     }));
     if (keyValid && candidateKey && llm) {
       await window.desktopApi.saveLlmSettings({
@@ -243,8 +247,11 @@ export function LlmProvidersSettings({
       setTestStatus((current) => ({
         ...current,
         [pid]: result.ok
-          ? "Chave validada e salva"
-          : `Chave salva. ${result.message} Escolha outro modelo na lista e salve.`,
+          ? { text: "Chave validada e salva", tone: "success" }
+          : {
+              text: `${result.message} A chave foi salva; escolha outro modelo na lista.`,
+              tone: "warn",
+            },
       }));
       await load(false);
     }
@@ -278,12 +285,18 @@ export function LlmProvidersSettings({
       const modelIds = await fetchModels(pid, keys[pid].trim() || undefined);
       setTestStatus((current) => ({
         ...current,
-        [pid]: `${modelIds.filter(isChatModel).length} modelo(s) de chat disponíveis na conta.`,
+        [pid]: {
+          text: `${modelIds.filter(isChatModel).length} modelo(s) de chat disponíveis na conta.`,
+          tone: "success",
+        },
       }));
     } catch (error) {
       setTestStatus((current) => ({
         ...current,
-        [pid]: error instanceof Error ? error.message : "Falha ao atualizar modelos",
+        [pid]: {
+          text: error instanceof Error ? error.message : "Falha ao atualizar modelos",
+          tone: "error",
+        },
       }));
     }
   }
@@ -423,6 +436,7 @@ export function LlmProvidersSettings({
                 </select>
                 {customProviderId !== "local" && (
                   <ModelCombobox
+                    guided
                     ariaLabel="Modelo fixo"
                     value={llm.selection.customRoute.modelId}
                     options={optionsFor(customProviderId, llm.selection.customRoute.modelId)}
@@ -645,6 +659,7 @@ export function LlmProvidersSettings({
 
                   <label style={{ color: C.textMuted, fontSize: 11 }}>Modelo padrão</label>
                   <ModelCombobox
+                    guided
                     ariaLabel={`Modelo padrão ${LABELS[pid]}`}
                     value={provider.defaultModelId}
                     options={optionsFor(pid, provider.defaultModelId)}
@@ -693,16 +708,12 @@ export function LlmProvidersSettings({
                   {testStatus[pid] && (
                     <span
                       style={{
-                        color: /falhou/.test(testStatus[pid])
-                          ? C.warn
-                          : /OK|validada|salva|disponíveis/.test(testStatus[pid])
-                            ? C.success
-                            : C.error,
+                        color: C[testStatus[pid].tone],
                         fontSize: 11,
                         userSelect: "text",
                       }}
                     >
-                      {testStatus[pid]}
+                      {testStatus[pid].text}
                     </span>
                   )}
                 </div>

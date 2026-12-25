@@ -8,7 +8,7 @@ const { buildGeminiParts } = require("./llm-parts-builder.cjs");
  */
 function createGeminiProvider(options) {
   const logger = options.logger;
-  const fallbackModel = options.modelName || process.env.GEMINI_MODEL || "gemini-3.5-flash";
+  const fallbackModel = options.modelName || process.env.GEMINI_MODEL || "gemini-helium";
 
   async function streamAskResponse(input) {
     const modelName = input.modelId || fallbackModel;
@@ -29,7 +29,7 @@ function createGeminiProvider(options) {
       createdAtIso: new Date().toISOString()
     });
 
-    const streamResult = await model.generateContentStream(parts);
+    const streamResult = await model.generateContentStream(parts, { signal: input.signal });
     let fullText = "";
 
     for await (const chunk of streamResult.stream) {
@@ -69,13 +69,18 @@ function createGeminiProvider(options) {
     }
   }
 
+  /**
+   * Valida a chave (e se o modelo existe para ela) SEM gerar conteúdo.
+   * Um generateContent("ping") consumiria cota diaria do tier gratuito
+   * (ex.: 20 req/dia no gemini-3.8-flash) so para testar a conexao.
+   */
   async function testConnection(apiKey, modelId) {
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: modelId || fallbackModel });
-    const result = await model.generateContent("ping");
-    const text = result.response.text();
-    if (!text) {
-      throw new Error("Resposta vazia do Gemini.");
+    const modelIds = await listModels(apiKey);
+    const wanted = String(modelId || fallbackModel).replace(/^models\//i, "");
+    if (wanted && modelIds.length && !modelIds.includes(wanted)) {
+      throw new Error(
+        `Modelo ${wanted} nao esta na lista desta chave. Atualize os modelos ou escolha outro modelo padrao.`
+      );
     }
     return true;
   }

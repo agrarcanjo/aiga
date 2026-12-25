@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { LlmCloudProviderId, LlmRoute, LlmTaskKind } from "@clone-perssua/shared-types";
+import { recommendModel } from "../lib/modelGuide";
 import type { ModelOption } from "../lib/modelOptions";
 import { ModelCombobox } from "./ModelCombobox";
 
@@ -61,6 +62,30 @@ export function AutoStrategyDialog({
     )
   );
 
+  const [geminiFreeOnly, setGeminiFreeOnly] = useState(true);
+
+  function recommendedFor(task: LlmTaskKind, providerId: LlmCloudProviderId): string | null {
+    return recommendModel(
+      task,
+      optionsFor(providerId, ""),
+      providerId === "gemini" && geminiFreeOnly
+    );
+  }
+
+  function applyRecommended(): void {
+    setDraft((current) =>
+      Object.fromEntries(
+        AUTO_TASKS.map((task) => {
+          const route = current[task.id];
+          const providerId =
+            route?.providerId && route.providerId !== "local" ? route.providerId : "openai";
+          const modelId = recommendedFor(task.id, providerId) ?? route?.modelId ?? "";
+          return [task.id, { providerId, modelId }];
+        })
+      )
+    );
+  }
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === "Escape") onClose();
@@ -110,15 +135,49 @@ export function AutoStrategyDialog({
         <div>
           <strong style={{ color: C.text, fontSize: 16 }}>Modelos do modo Auto</strong>
           <p style={{ color: C.muted, fontSize: 12, lineHeight: 1.5, margin: "6px 0 0" }}>
-            Escolha o modelo de cada tarefa. A sugestão indica o tipo de modelo; o id exato fica
-            com você, para atualizar quando o provedor lançar ou aposentar um modelo.
+            Escolha o provedor e o modelo de cada tarefa.
           </p>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 10,
+              marginTop: 12,
+            }}
+          >
+            <label style={{ display: "flex", alignItems: "center", gap: 8, color: C.text, fontSize: 12 }}>
+              <input
+                type="checkbox"
+                checked={geminiFreeOnly}
+                onChange={(event) => setGeminiFreeOnly(event.target.checked)}
+              />
+              No Gemini, recomendar só modelos com cota grátis
+            </label>
+            <button
+              type="button"
+              onClick={applyRecommended}
+              style={{
+                background: "#242424",
+                color: C.text,
+                border: `1px solid ${C.border}`,
+                borderRadius: 8,
+                padding: "7px 12px",
+                fontSize: 12,
+                cursor: "pointer",
+              }}
+            >
+              Usar recomendados em todas
+            </button>
+          </div>
         </div>
         {AUTO_TASKS.map((task) => {
           const route = draft[task.id];
           const providerId =
             route?.providerId && route.providerId !== "local" ? route.providerId : "openai";
           const modelId = route?.modelId || defaults[providerId] || "";
+          const recommended = recommendedFor(task.id, providerId);
           return (
             <section
               key={task.id}
@@ -162,13 +221,34 @@ export function AutoStrategyDialog({
                   </option>
                 ))}
               </select>
-              <ModelCombobox
-                ariaLabel={`Modelo de ${task.label}`}
-                value={modelId}
-                loading={Boolean(loading[providerId])}
-                options={optionsFor(providerId, modelId)}
-                onChange={(nextModel) => update(task.id, { providerId, modelId: nextModel })}
-              />
+              <div style={{ minWidth: 0 }}>
+                <ModelCombobox
+                  guided
+                  recommendedId={recommended}
+                  ariaLabel={`Modelo de ${task.label}`}
+                  value={modelId}
+                  loading={Boolean(loading[providerId])}
+                  options={optionsFor(providerId, modelId)}
+                  onChange={(nextModel) => update(task.id, { providerId, modelId: nextModel })}
+                />
+                {recommended && recommended !== modelId && (
+                  <button
+                    type="button"
+                    onClick={() => update(task.id, { providerId, modelId: recommended })}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      padding: "5px 2px 0",
+                      color: "#a5b4fc",
+                      fontSize: 11,
+                      textAlign: "left",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Usar recomendado: {recommended}
+                  </button>
+                )}
+              </div>
             </section>
           );
         })}

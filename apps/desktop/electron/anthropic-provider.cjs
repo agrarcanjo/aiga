@@ -51,6 +51,7 @@ function createAnthropicProvider(options) {
 
     const response = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
+      signal: input.signal,
       headers: {
         "x-api-key": input.apiKey,
         "anthropic-version": "2023-06-01",
@@ -134,23 +135,17 @@ function createAnthropicProvider(options) {
     });
   }
 
+  /**
+   * Valida a chave (e se o modelo existe para ela) SEM gerar resposta,
+   * para nao gastar tokens/cota so para testar a conexao.
+   */
   async function testConnection(apiKey, modelId) {
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model: modelId || defaultModel,
-        max_tokens: 16,
-        messages: [{ role: "user", content: "ping" }]
-      })
-    });
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`HTTP ${response.status}: ${errText.slice(0, 200)}`);
+    const modelIds = await listModels(apiKey);
+    const wanted = String(modelId || defaultModel).trim();
+    if (wanted && modelIds.length && !modelIds.includes(wanted)) {
+      throw new Error(
+        `Modelo ${wanted} nao esta na lista desta chave. Atualize os modelos ou escolha outro modelo padrao.`
+      );
     }
     return true;
   }

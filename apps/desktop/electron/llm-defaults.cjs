@@ -1,7 +1,7 @@
 // Default LLM catalogs and settings
 
 const DEFAULT_LLM_ROUTING = {
-  ask: { providerId: "gemini", modelId: "gemini-3.5-flash" },
+  ask: { providerId: "gemini", modelId: "gemini-helium" },
   meetingSummary: { providerId: "gemini", modelId: "gemini-3.5-flash-lite" },
   meetingActiveClassifier: { providerId: "gemini", modelId: "gemini-3.5-flash-lite" },
   translation: { providerId: "gemini", modelId: "gemini-3.5-flash-lite" }
@@ -69,19 +69,19 @@ function normalizeProviderPriority(selection = {}) {
 }
 
 const MODEL_CATALOG = {
-  gemini: ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.5-pro"],
+  gemini: ["gemini-helium", "gemini-3.5-flash-lite", "gemini-3.8-flash"],
   openai: ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6-astra", "gpt-4o-mini", "gpt-4o"],
   anthropic: ["claude-3-5-haiku-latest", "claude-sonnet-4-20250514"]
 };
 
 // Modelos retirados pela Google: remapeados no load para evitar 404 em settings antigos.
 const DEPRECATED_MODEL_REPLACEMENTS = {
-  "gemini-2.5-flash": "gemini-3.5-flash",
+  "gemini-2.5-flash": "gemini-helium",
   "gemini-2.5-flash-lite": "gemini-3.5-flash-lite",
-  "gemini-2.0-flash": "gemini-3.5-flash",
+  "gemini-2.0-flash": "gemini-helium",
   "gemini-2.0-flash-lite": "gemini-3.5-flash-lite",
-  "gemini-1.5-flash": "gemini-3.5-flash",
-  "gemini-1.5-pro": "gemini-3.5-pro"
+  "gemini-1.5-flash": "gemini-helium",
+  "gemini-1.5-pro": "gemini-3.8-flash"
 };
 
 function replaceDeprecatedModelId(modelId) {
@@ -89,7 +89,7 @@ function replaceDeprecatedModelId(modelId) {
 }
 
 const DEFAULT_LLM_PROVIDERS = {
-  gemini: { enabled: true, defaultModelId: "gemini-3.5-flash", apiKeyEncrypted: "" },
+  gemini: { enabled: true, defaultModelId: "gemini-helium", apiKeyEncrypted: "" },
   openai: { enabled: false, defaultModelId: "gpt-5.6-terra", apiKeyEncrypted: "" },
   anthropic: { enabled: false, defaultModelId: "claude-3-5-haiku-latest", apiKeyEncrypted: "" }
 };

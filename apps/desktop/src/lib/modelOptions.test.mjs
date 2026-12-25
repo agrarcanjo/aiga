@@ -50,6 +50,26 @@ test("isChatModel reconhece modelos de chat de todos os provedores", () => {
   assert.equal(isChatModel("text-embedding-004"), false);
 });
 
+test("isChatModel descarta modelos de mídia, voz, robótica e agentes", () => {
+  for (const id of [
+    "gemini-nano-banana-3",
+    "gemini-live-1",
+    "gemini-4-live-translate",
+    "gemini-omni-1.2-flash",
+    "gemini-robotics-er-2-preview",
+    "gemini-decision-2",
+    "deep-research-preview-04-2026",
+    "antigravity-preview-09-2026",
+    "lyria-4",
+    "genie-4",
+  ]) {
+    assert.equal(isChatModel(id), false, id);
+  }
+  for (const id of ["gemini-helium", "gemini-4-neon", "gemini-3.5-flash-lite", "gpt-5.6-sol"]) {
+    assert.ok(isChatModel(id), id);
+  }
+});
+
 test("legendas separam modelos de conexão e de transcrição e preservam a preferência salva", () => {
   const fetched = [
     "gpt-5.6-terra",

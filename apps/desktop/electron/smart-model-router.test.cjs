@@ -77,7 +77,7 @@ test("Personalizado aceita modelo fixo", () => {
 test("Auto não encaminha áudio bruto para modelo sem suporte", () => {
   const route = resolveSmartRoute(settings, { hasAudio: true, ask: "responda ao áudio" });
   assert.equal(route.providerId, "gemini");
-  assert.equal(route.modelId, "gemini-3.5-flash");
+  assert.equal(route.modelId, "gemini-helium");
 });
 
 test("Prioridade OpenAI é usada mesmo com routing.ask em Gemini", () => {

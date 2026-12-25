@@ -152,6 +152,7 @@ export function App(): JSX.Element {
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>("general");
   const [appMode, setAppMode] = useState<AppMode>("chat");
   const [chatExpanded, setChatExpanded] = useState(false);
+  const [zoomedImageUrl, setZoomedImageUrl] = useState<string | null>(null);
   const [selectionProfile, setSelectionProfile] = useState<ModelSelectionProfile>("auto");
   const [conversationSaveStatus, setConversationSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
@@ -178,6 +179,15 @@ export function App(): JSX.Element {
     mode: "microphone",
     label: "Microfone (gravando)",
   });
+
+  useEffect(() => {
+    if (!zoomedImageUrl) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (event.key === "Escape") setZoomedImageUrl(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [zoomedImageUrl]);
 
   // ── Init ────────────────────────────────────────────────────────────────
 
@@ -269,8 +279,10 @@ export function App(): JSX.Element {
       void window.desktopApi.setWindowLayout("settings");
       return;
     }
-    void window.desktopApi.setWindowLayout(chatExpanded ? "expanded" : "chat");
-  }, [settingsOpen, chatExpanded]);
+    void window.desktopApi.setWindowLayout(
+      chatExpanded || Boolean(zoomedImageUrl) ? "expanded" : "chat"
+    );
+  }, [settingsOpen, chatExpanded, zoomedImageUrl]);
 
   // ── IPC loaders ─────────────────────────────────────────────────────────
 
@@ -1041,18 +1053,32 @@ export function App(): JSX.Element {
                   {msg.role === "user" && msg.linkedScreenshotPreviewUrls.length > 0 && (
                     <div style={{ display: "flex", gap: 4, marginBottom: 6, flexWrap: "wrap" }}>
                       {msg.linkedScreenshotPreviewUrls.filter(Boolean).map((url, i) => (
-                        <img
+                        <button
                           key={i}
-                          src={url}
-                          alt="screenshot enviado"
+                          type="button"
+                          title="Clique para ampliar"
+                          aria-label="Ampliar screenshot enviado"
+                          onClick={() => setZoomedImageUrl(url)}
                           style={{
-                            maxWidth: 120,
-                            maxHeight: 80,
-                            borderRadius: 4,
-                            objectFit: "cover",
-                            border: `1px solid rgba(255,255,255,0.12)`,
+                            padding: 0,
+                            border: "none",
+                            background: "transparent",
+                            cursor: "zoom-in",
+                            display: "inline-flex",
                           }}
-                        />
+                        >
+                          <img
+                            src={url}
+                            alt="screenshot enviado"
+                            style={{
+                              maxWidth: 120,
+                              maxHeight: 80,
+                              borderRadius: 4,
+                              objectFit: "cover",
+                              border: `1px solid rgba(255,255,255,0.12)`,
+                            }}
+                          />
+                        </button>
                       ))}
                     </div>
                   )}
@@ -1245,6 +1271,67 @@ export function App(): JSX.Element {
         </>
         )}
       </div>
+      {zoomedImageUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Imagem ampliada"
+          onClick={() => setZoomedImageUrl(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 100,
+            background: "rgba(0, 0, 0, 0.86)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+            cursor: "zoom-out",
+            WebkitAppRegion: "no-drag",
+          } as React.CSSProperties}
+        >
+          <button
+            type="button"
+            aria-label="Fechar imagem ampliada"
+            onClick={(e) => {
+              e.stopPropagation();
+              setZoomedImageUrl(null);
+            }}
+            style={{
+              position: "fixed",
+              top: 12,
+              right: 12,
+              background: C.surface2,
+              color: C.text,
+              border: `1px solid ${C.border}`,
+              borderRadius: "50%",
+              width: 30,
+              height: 30,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              padding: 0,
+            }}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+          <img
+            src={zoomedImageUrl}
+            alt="screenshot ampliado"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: "92vw",
+              maxHeight: "90vh",
+              objectFit: "contain",
+              borderRadius: 8,
+              border: `1px solid ${C.border}`,
+              boxShadow: "0 16px 48px rgba(0, 0, 0, 0.6)",
+              cursor: "default",
+            }}
+          />
+        </div>
+      )}
     </>
   );
 }

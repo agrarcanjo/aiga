@@ -10,6 +10,7 @@ const { applyStealthFromSettings } = require("./stealth-profile.cjs");
 const { applyWindowLayout } = require("./window-layout.cjs");
 const { listMeetingTemplates, applyTemplateToSessionInput } = require("./meeting-templates.cjs");
 const { listModelCatalog } = require("./model-catalog.cjs");
+const { toActionableChatError } = require("./chat-error.cjs");
 
 const pingRequestSchema = z.object({
   timestampIso: z.string().datetime().optional()
@@ -227,84 +228,6 @@ function createNoopLogger() {
   };
 }
 
-/**
- * Traduz erros técnicos em mensagens acionáveis para o usuário final.
- */
-function toActionableChatError(error) {
-  const rawMessage = error instanceof Error ? error.message : "Erro desconhecido";
-  const message = rawMessage.toLowerCase();
-
-  if (message.includes("api key") || message.includes("unauth") || message.includes("401")) {
-    return {
-      errorCode: "AUTH_INVALID_API_KEY",
-      errorMessage: rawMessage,
-      actionableMessage: "Valide a API key Gemini em Settings e tente novamente.",
-      retryable: false
-    };
-  }
-
-  if (message.includes("no longer available") || message.includes("model not found") || (message.includes("404") && message.includes("model"))) {
-    return {
-      errorCode: "MODEL_NOT_AVAILABLE",
-      errorMessage: rawMessage,
-      actionableMessage: "Modelo Gemini indisponível. Atualize o modelo em Configurações → Provedores IA (ou GEMINI_MODEL no .env) para gemini-3.5-flash.",
-      retryable: false
-    };
-  }
-
-  if (message.includes("429") || message.includes("quota") || message.includes("rate limit") || message.includes("resource_exhausted")) {
-    return {
-      errorCode: "RATE_LIMIT",
-      errorMessage: rawMessage,
-      actionableMessage: "Limite de requisições atingido. Aguarde alguns segundos e tente novamente.",
-      retryable: true
-    };
-  }
-
-  if (message.includes("timeout") || message.includes("timed out") || message.includes("deadline")) {
-    return {
-      errorCode: "TIMEOUT",
-      errorMessage: rawMessage,
-      actionableMessage: "A resposta demorou mais que o esperado. Reenvie com um ASK mais curto.",
-      retryable: true
-    };
-  }
-
-  if (message.includes("network") || message.includes("fetch") || message.includes("enotfound")) {
-    return {
-      errorCode: "NETWORK",
-      errorMessage: rawMessage,
-      actionableMessage: "Falha de rede. Verifique conexão com a internet e tente novamente.",
-      retryable: true
-    };
-  }
-
-  if (message.includes("500") || message.includes("503") || message.includes("internal")) {
-    return {
-      errorCode: "SERVER",
-      errorMessage: rawMessage,
-      actionableMessage: "Instabilidade temporária do serviço. Tente novamente em instantes.",
-      retryable: true
-    };
-  }
-
-  if (message.includes("local_only_privacy_mode_active") || message.includes("fallback cloud bloqueado")) {
-    return {
-      errorCode: "LOCAL_ONLY_PRIVACY_MODE_ACTIVE",
-      errorMessage: rawMessage,
-      actionableMessage: "Modo local-only ativo. Ajuste runtime local (modelo/binario) ou desative force local-only nas Feature flags.",
-      retryable: false
-    };
-  }
-
-  return {
-    errorCode: "UNKNOWN",
-    errorMessage: rawMessage,
-    actionableMessage: "Erro inesperado. Revise Settings e tente novamente.",
-    retryable: true
-  };
-}
-
 function setupIpcHandlers(dependencies) {
   const logger = dependencies?.logger || createNoopLogger();
   const settingsStore = dependencies?.settingsStore;
@@ -493,16 +416,19 @@ function setupIpcHandlers(dependencies) {
         return;
       }
 
+      const routeInput = {
+        ask: parsed.ask,
+        presetId: promptBuild.presetId,
+        hasScreenshots: selectedScreenshots.length > 0,
+        hasAudio: selectedAudios.length > 0,
+        selectionProfile: parsed.selectionProfile,
+        taskKind: parsed.taskKind
+      };
       const askRoute = llmProviderRegistry
-        ? llmProviderRegistry.resolveRoute("ask", {
-            ask: parsed.ask,
-            presetId: promptBuild.presetId,
-            hasScreenshots: selectedScreenshots.length > 0,
-            hasAudio: selectedAudios.length > 0,
-            selectionProfile: parsed.selectionProfile,
-            taskKind: parsed.taskKind
-          })
-        : { providerId: "gemini", modelId: "gemini-3.5-flash" };
+        ? llmProviderRegistry.resolveRoute("ask", routeInput)
+        : { providerId: "gemini", modelId: "gemini-helium" };
+      const fallbackRoutes =
+        llmProviderRegistry?.listCandidateRoutes?.("ask", routeInput).slice(1) || [];
       const apiKey =
         askRoute.providerId === "local" ? "" : settingsStore.getProviderApiKey(askRoute.providerId);
 
@@ -511,6 +437,7 @@ function setupIpcHandlers(dependencies) {
           requestId,
           apiKey: resolvedFlags.effective.forceLocalOnly ? "" : apiKey,
           routeOverride: askRoute,
+          fallbackRoutes,
           taskKind: askRoute.taskKind,
           selectionProfile: askRoute.profile,
           effectiveFlags: resolvedFlags.effective,

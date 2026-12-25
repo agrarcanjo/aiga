@@ -109,7 +109,8 @@ function listCandidateRoutes(settings, input = {}) {
     const selectedModel = route ? findModel(route.providerId, route.modelId) : null;
     const compatible = selectedModel
       ? requiredModalities(input).every((modality) => selectedModel.modalities.includes(modality))
-      : route?.providerId === "local";
+      : // Fora do catálogo, respeita a escolha; áudio bruto só é enviado ao Gemini.
+        !input.hasAudio || route?.providerId === "gemini";
     if (route && compatible && isProviderUsable(settings, route.providerId, input)) {
       const fixed = {
         ...route,
