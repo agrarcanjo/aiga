@@ -1,3 +1,4 @@
+import { processingContext } from "../lib/systemAudioCapture";
 import { useEffect, useRef, useState } from "react";
 
 const C = {
@@ -152,28 +153,22 @@ export function useMicrophoneLevel(
       return;
     }
 
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) {
-      return;
-    }
-
-    const ctx = new AudioCtx();
+    if (!window.AudioContext) return;
+    const ctx = processingContext();
     ctxRef.current = ctx;
     const source = ctx.createMediaStreamSource(stream);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
     analyser.smoothingTimeConstant = 0.7;
     source.connect(analyser);
-    const data = new Uint8Array(analyser.fftSize);
+    const data = new Float32Array(analyser.fftSize);
 
     const tick = () => {
-      analyser.getByteTimeDomainData(data);
+      analyser.getFloatTimeDomainData(data);
       let sum = 0;
       let peak = 0;
       for (let i = 0; i < data.length; i += 1) {
-        const v = (data[i] - 128) / 128;
+        const v = data[i];
         sum += v * v;
         const a = Math.abs(v);
         if (a > peak) peak = a;

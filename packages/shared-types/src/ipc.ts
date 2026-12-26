@@ -3,6 +3,7 @@
 import type {
   ConsentAuditListResponse,
   ConsentTextResponse,
+  MeetingProject,
   ContextProfileDeleteRequest,
   ContextProfileDuplicateRequest,
   ContextProfileSaveRequest,
@@ -864,6 +865,7 @@ export interface DesktopApi {
     payload: ContextProfileDuplicateRequest
   ): Promise<ContextProfilesListResponse>;
   updateTeamMemoryItem(payload: TeamMemoryUpdateRequest): Promise<TeamMemoryListResponse>;
+  openWindowsSoundSettings(): Promise<void>;
   listAudioSources(): Promise<{
     modes: string[];
     outputs: { id: string; label: string }[];
@@ -926,6 +928,11 @@ export interface DesktopApi {
   }): Promise<TranscriptionPacksListResponse>;
   getSetupChecklist(): Promise<SetupChecklistResponse>;
   onTranscriptionPacksProgress(listener: (payload: TranscriptionPacksProgressEvent) => void): () => void;
+  listMeetingProjects(): Promise<MeetingProject[]>;
+  saveMeetingProject(project: Omit<MeetingProject, "id"> & { id?: string }): Promise<MeetingProject>;
+  askMeetingQuestion(input: { sessionId: string; question: string }): Promise<void>;
+  processMeetingAudio(input: { sessionId: string; chunkBase64: string; source: "microphone" | "system" }): Promise<void>;
+  onMeetingStopRequested(listener: (sessionId: string) => void): () => void;
   listContextProfiles(): Promise<ContextProfilesListResponse>;
   saveContextProfile(payload: ContextProfileSaveRequest): Promise<ContextProfilesListResponse>;
   onMeetingSessionStatus(listener: (payload: MeetingSessionStatusEvent) => void): () => void;
@@ -938,7 +945,7 @@ export interface DesktopApi {
   dismissMeetingActiveAlert(
     payload: MeetingActiveDismissRequest
   ): Promise<MeetingActiveDismissResponse>;
-  listTeamMemory(): Promise<TeamMemoryListResponse>;
+  listTeamMemory(payload?: { projectId: string }): Promise<TeamMemoryListResponse>;
   deleteTeamMemoryItem(payload: { itemId: string }): Promise<TeamMemoryListResponse>;
   getTranslationConsentText(): Promise<ConsentTextResponse>;
   startTranslationSession(

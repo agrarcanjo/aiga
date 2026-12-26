@@ -63,7 +63,15 @@ export interface ConsentAuditListResponse {
 
 export type TokenBudgetLevel = "ok" | "warning" | "hard";
 
+export interface MeetingProject {
+  id: string;
+  name: string;
+  context: string;
+  useHistory: boolean;
+}
+
 export interface MeetingSessionStartRequest {
+  projectId?: string;
   profileId: string;
   objective: string;
   customPrompt?: string;
@@ -82,6 +90,7 @@ export interface MeetingSessionStartRequest {
 }
 
 export interface MeetingSessionStartResponse {
+  projectName?: string;
   sessionId: string;
   startedAtIso: string;
 }
@@ -103,6 +112,7 @@ export interface MeetingSessionStatusEvent {
   estimatedCloudTokens: number;
   cloudActive: boolean;
   transcriptLength: number;
+  aiWarning?: string;
   tokenBudgetLevel?: TokenBudgetLevel;
   bookmarkCount?: number;
 }
@@ -181,7 +191,7 @@ export interface MeetingActiveAlertEvent {
   confidence: number;
   suggestedResponse: string;
   detectedAtIso: string;
-  source: "heuristic" | "llm";
+  source: "heuristic" | "heuristic-interview" | "llm" | "manual";
   /** true quando stealth ativo — UI deve enfileirar sem toast/modal */
   stealthMuted?: boolean;
 }
@@ -196,6 +206,13 @@ export interface MeetingActiveDismissResponse {
 }
 
 export interface TeamMemoryItem {
+  projectId?: string;
+  projectName?: string;
+  templateId?: MeetingTemplateId;
+  startedAtIso?: string;
+  transcript?: string;
+  insights?: MeetingActiveAlertEvent[];
+  recordingDir?: string;
   id: string;
   createdAtIso: string;
   meetingSessionId?: string;

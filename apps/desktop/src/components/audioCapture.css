@@ -1,0 +1,30 @@
+.audio-settings { display: grid; gap: 12px; font-size: 13px; color: #ededf4; accent-color: #8584ff; }
+.audio-settings > * { min-width: 0; }
+.audio-settings :is(button, input[type=text]) {
+  padding: 9px 11px; color: inherit; background: #242428; border: 1px solid #393942;
+  font: 500 12px system-ui; border-radius: 8px; min-width: 0;
+}
+.audio-heading, .audio-actions, .audio-device, .audio-settings :is(button,label,.audio-heading small) {
+  display: flex; align-items: center; gap: 7px;
+}
+.audio-settings :is(button,label) { cursor: pointer; justify-content: center; }
+.audio-settings button:hover:enabled { border-color: #999aff; }
+.audio-settings button:disabled { opacity: .55; cursor: default; }
+.audio-heading { justify-content: space-between; }
+.audio-settings small { color: #bdbdc9; font-size: 12px; }
+.audio-settings .audio-ok, .audio-settings .audio-heading small { color: #88dfb9; }
+.audio-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.audio-modes button { padding: 13px 6px; flex-direction: column; font-size: 13px; }
+.audio-settings button[aria-pressed=true] { background: #2d2c48; color: #cbccff; border-color: #8989ff; }
+.audio-preview { display: grid; gap: 13px; padding: 16px; background: #141416; border-radius: 12px; }
+.audio-device, .audio-actions { flex-wrap: wrap; }
+.audio-device > svg { color: #aba9ff; }
+.audio-device > div { flex: 1; min-width: 120px; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.audio-settings p { font: 12px/1.45 system-ui; margin: 0; color: #bebecb; }
+.audio-settings p[role=alert], .audio-settings [role=alert] { color: #ffb2a7; }
+.audio-settings .audio-warn { color: #ffd294; }
+.audio-settings button.audio-primary { color: white; background: #554bce; border-color: #7972f0; }
+.audio-recordings { border-top: 1px solid #36363a; padding-top: 14px; display: grid; gap: 10px; margin-top: 5px; }
+.audio-recordings label { justify-content: flex-start; }
+.audio-recordings input[type=text] { flex: 1; min-width: 90px; }
+.audio-recordings input[type=checkbox] { margin: 0; }

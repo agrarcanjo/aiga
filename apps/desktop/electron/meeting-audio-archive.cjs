@@ -37,10 +37,11 @@ function createMeetingAudioArchive(options) {
     return resolveRecordingsRoot(ac.recordingsPath);
   }
 
-  function getSessionDir(sessionId, kind = "meeting") {
+  function getSessionDir(sessionId, kind = "meeting", projectId, startedAtIso) {
     const safeId = String(sessionId || "session").replace(/[^\w.-]+/g, "_").slice(0, 64);
-    const stamp = new Date().toISOString().slice(0, 10);
-    return path.join(getRootPath(), kind, `${stamp}_${safeId}`);
+    const stamp = (startedAtIso || new Date().toISOString()).slice(0, 10);
+    const project = /^[a-f0-9-]{36}$/i.test(projectId) ? projectId : "";
+    return path.join(getRootPath(), kind, project, `${stamp}_${safeId}`);
   }
 
   function saveChunk(payload) {
@@ -57,9 +58,9 @@ function createMeetingAudioArchive(options) {
     }
 
     try {
-      const dir = getSessionDir(sessionId, kind);
+      const dir = getSessionDir(sessionId, kind, payload.projectId, payload.startedAtIso);
       ensureDirectory(dir);
-      const fileName = `chunk-${Date.now()}.${extension.replace(/^\./, "")}`;
+      const fileName = `chunk-${Date.now()}-${payload.source || "audio"}-${require("node:crypto").randomUUID().slice(0, 8)}.${extension.replace(/^\./, "")}`;
       const filePath = path.join(dir, fileName);
       fs.writeFileSync(filePath, buffer);
       logger.info("Meeting audio chunk saved", { filePath, bytes: buffer.length });

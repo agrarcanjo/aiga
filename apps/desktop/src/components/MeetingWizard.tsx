@@ -1,17 +1,12 @@
 import { useEffect, useState } from "react";
-import type {
-  ConsentTextResponse,
-  MeetingSessionMode,
-  MeetingTemplate,
-  MeetingTemplateId,
-  UserProfile,
-} from "@clone-perssua/shared-types";
-
-import { ArrowLeft, ArrowRight, Check, Maximize2, Minimize2 } from "lucide-react";
-import "./MeetingWizard.css";
+import { CircleDot, FolderKanban, History, SlidersHorizontal } from "lucide-react";
+import type { ConsentTextResponse, MeetingSessionMode, MeetingTemplate, MeetingTemplateId, UserProfile } from "@clone-perssua/shared-types";
+import { MeetingModes, MeetingProjects } from "./MeetingProjects";
+import { TeamMemoryPanel } from "./TeamMemoryPanel";
 
 export interface MeetingWizardValues {
   templateId: MeetingTemplateId | "";
+  projectId: string;
   profileId: string;
   objective: string;
   customPrompt: string;
@@ -19,8 +14,6 @@ export interface MeetingWizardValues {
   aliasesText: string;
   questionOnlyMode: boolean;
   useCloud: boolean;
-  consent: boolean;
-  consentTextVersion: string;
 }
 
 interface MeetingWizardProps {
@@ -28,245 +21,84 @@ interface MeetingWizardProps {
   values: MeetingWizardValues;
   onChange: (patch: Partial<MeetingWizardValues>) => void;
   captureMode: string;
-  preflightStatus: string;
-  onStart: () => void;
+  cloudAllowed: boolean;
+  starting: boolean;
+  onStart: (version: string) => void;
 }
 
-const STEPS = ["template", "context", "mode", "consent"] as const;
-type StepId = (typeof STEPS)[number];
-
-const STEP_LABELS: Record<StepId, string> = {
-  template: "Modelo",
-  context: "Contexto",
-  mode: "Modo",
-  consent: "Consentimento",
-};
-
-export function MeetingWizard({
-  profiles,
-  values,
-  onChange,
-  captureMode,
-  preflightStatus,
-  onStart,
-}: MeetingWizardProps): JSX.Element {
-  const [step, setStep] = useState<StepId>("template");
-  const [furthestStep, setFurthestStep] = useState(0);
+export function MeetingWizard({ profiles, values, onChange, captureMode, cloudAllowed, starting, onStart }: MeetingWizardProps) {
   const [templates, setTemplates] = useState<MeetingTemplate[]>([]);
-  const [consentText, setConsentText] = useState<ConsentTextResponse | null>(null);
-
+  const [consent, setConsent] = useState<ConsentTextResponse>();
+  const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [history, setHistory] = useState(false);
   useEffect(() => {
-    void window.desktopApi.listMeetingTemplates().then((r) => setTemplates(r.templates));
-    void window.desktopApi.getMeetingConsentText().then((r) => {
-      setConsentText(r);
-      onChange({ consentTextVersion: r.version });
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
+    void Promise.all([window.desktopApi.listMeetingTemplates(), window.desktopApi.getMeetingConsentText()])
+      .then(([list, notice]) => { setTemplates(list.templates); setConsent(notice); })
+      .catch(e => setError(e.message));
   }, []);
 
-  function applyTemplate(id: MeetingTemplateId): void {
-    const t = templates.find((x) => x.id === id);
-    if (!t) return;
-    const previous = templates.find(template => template.id === values.templateId);
-    const isInterview = id === "interview";
-    onChange({
-      templateId: id,
-      objective: values.objective.trim() && values.objective !== previous?.objective ? values.objective : t.objective,
-      customPrompt: values.customPrompt.trim() && values.customPrompt !== previous?.customPrompt ? values.customPrompt : t.customPrompt,
-      sessionMode: isInterview ? "active" : values.sessionMode || t.suggestedMode,
-    });
-  }
-
-  const isInterview = values.templateId === "interview";
-
-  const stepIndex = STEPS.indexOf(step);
-  const [editor, setEditor] = useState<"objective" | "customPrompt" | null>(null);
-  const hasProfile = profiles.some(profile => profile.id === values.profileId);
-  const canContinue = step !== "context" || hasProfile;
-  const canStart = Boolean(values.consent && consentText?.text && hasProfile);
-
-  function navigate(index: number) {
-    setEditor(null);
-    setFurthestStep(current => Math.max(current, index));
-    setStep(STEPS[index]);
-  }
-
-  function contextField(field: "objective" | "customPrompt", label: string) {
-    const enlarged = editor === field;
-    return (
-      <div className="meeting-field" hidden={editor !== null && !enlarged}>
-        <label htmlFor={field}>
-          {label}
-          {field === "customPrompt" && <small>Opcional</small>}
-        </label>
-        <textarea
-          id={field}
-          value={values[field]}
-          onChange={event => onChange({ [field]: event.target.value })}
-          placeholder={field === "objective" ? "O que deseja alcançar?" : "Ex. Liste decisões e responsáveis"}
-          maxLength={field === "objective" ? 4000 : 8000}
-          onKeyDown={event => {
-            if (event.key === "Escape") setEditor(null);
-          }}
-        />
-        <button
-          type="button"
-          data-tip={enlarged ? "Restaurar campo" : "Ampliar campo"}
-          aria-label={`${enlarged ? "Restaurar" : "Ampliar"} ${label}`}
-          aria-expanded={enlarged}
-          onClick={() => {
-            setEditor(enlarged ? null : field);
-            document.getElementById(field)?.focus();
-          }}
-        >
-          {enlarged ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-        </button>
+  const interview = values.templateId === "interview";
+  return <section className="meet-ui meeting-wizard" aria-label="Preparar reunião">
+    <div className="meet-body meet-stack">
+      {!editing && <div className="meet-row">
+        <strong className="meet-row"><FolderKanban size={16}/>{history ? "Atas por projeto" : "Nova reunião"}</strong>
+        <button className="meet-end meet-link" onClick={() => setHistory(!history)}>
+          <History size={14}/>{history ? "Nova reunião" : "Histórico"}</button>
+      </div>}
+      <div className={history || editing ? "" : "meet-columns"}>
+        <div>{!editing && <span className="meet-label">Projeto</span>}
+          <MeetingProjects value={values.projectId} onChange={projectId => onChange({ projectId })} onEditing={setEditing} />
+        </div>
+        {!history && !editing && <label><span className="meet-label">Tipo de reunião</span>
+          <select value={values.templateId} onChange={e => {
+            const templateId = e.target.value as MeetingWizardValues["templateId"];
+            onChange({ templateId, ...(templateId === "interview" ? { sessionMode: "active" } : {}) });
+          }}>
+            <option value="">Personalizada</option>
+            {templates.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+          </select>
+        </label>}
       </div>
-    );
-  }
-
-  return (
-    <section className="meeting-wizard" aria-label="Preparar reunião">
-      <nav aria-label="Etapas da reunião">
-        {STEPS.map((id, index) => (
-          <button
-            key={id}
-            type="button"
-            aria-current={id === step ? "step" : undefined}
-            disabled={index > furthestStep + 1 || (index > 1 && !hasProfile)}
-            onClick={() => navigate(index)}
-          >
-            <span>{index < stepIndex ? <Check size={13} /> : index + 1}</span>
-            {STEP_LABELS[id]}
-          </button>
-        ))}
-      </nav>
-
-      <div key={step} className={`meeting-fields ${step}${editor ? " editing" : ""}`}>
-        {step === "template" && (
-          <>
-            <label htmlFor="meeting-template">Tipo de reunião</label>
-            <select
-              id="meeting-template"
-              value={values.templateId}
-              onChange={event => {
-                const id = event.target.value as MeetingTemplateId | "";
-                if (id) applyTemplate(id);
-                else onChange({ templateId: "" });
-              }}
-            >
-              <option value="">Personalizado</option>
-              {templates.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
-            </select>
-            <p>{isInterview
-              ? "A entrevista usa o áudio do sistema e o microfone para identificar perguntas e sugerir respostas."
-              : values.objective || "Na próxima etapa, escolha o perfil e defina o objetivo da reunião."}</p>
-          </>
-        )}
-
-        {step === "context" && (
-          <>
-            <div className="meeting-field" hidden={!!editor}>
-              <label htmlFor="meeting-profile">Perfil</label>
-              <select
-                id="meeting-profile"
-                value={values.profileId}
-                disabled={!profiles.length}
-                onChange={event => onChange({ profileId: event.target.value })}
-              >
-                {!profiles.length && <option value="">Crie um perfil em Configurações → Reunião</option>}
-                {profiles.map(profile => (
-                  <option key={profile.id} value={profile.id}>
-                    {[profile.name, profile.role].filter(Boolean).join(" · ")}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {contextField("objective", "Objetivo")}
-            {contextField("customPrompt", "Prompt adicional")}
-          </>
-        )}
-
-        {step === "mode" && (
-          <>
-            {isInterview ? (
-              <p>Modo ativo para detectar perguntas e sugerir respostas durante a entrevista.</p>
-            ) : (
-              <div className="meeting-field">
-                <label htmlFor="meeting-mode">Modo da sessão</label>
-                <select
-                  id="meeting-mode"
-                  value={values.sessionMode}
-                  onChange={event => onChange({ sessionMode: event.target.value as MeetingSessionMode })}
-                >
-                  <option value="passive">Observador (resumo ao encerrar)</option>
-                  <option value="active">Ativo (alertas de pergunta)</option>
-                  <option value="hybrid">Híbrido (resumo e alertas)</option>
-                </select>
-              </div>
-            )}
-            {!isInterview && values.sessionMode !== "passive" && (
-              <div className="meeting-field">
-                <label htmlFor="meeting-aliases">Apelidos</label>
-                <input
-                  id="meeting-aliases"
-                  type="text"
-                  value={values.aliasesText}
-                  onChange={event => onChange({ aliasesText: event.target.value })}
-                  placeholder="Separe por vírgulas, ex. João, Jota"
-                />
-              </div>
-            )}
-            {(isInterview || values.sessionMode !== "passive") && (
-              <label>
-                <input type="checkbox" checked={values.questionOnlyMode}
-                  onChange={event => onChange({ questionOnlyMode: event.target.checked })} />
-                Usar apenas heurística para detectar perguntas
-              </label>
-            )}
-            <label>
-              <input type="checkbox" checked={values.useCloud}
-                onChange={event => onChange({ useCloud: event.target.checked })} />
-              Processar na nuvem
-            </label>
-          </>
-        )}
-
-        {step === "consent" && (
-          <>
-            <p>
-              {isInterview || captureMode !== "microphone" ? "Áudio do sistema e microfone" : "Microfone"}
-              {" · "}{values.useCloud ? "Processamento na nuvem" : "Processamento local"}
-              {preflightStatus && ` · ${preflightStatus}`}
-            </p>
-            <div className="meeting-notice" tabIndex={0}>
-              {consentText?.text || "Carregando aviso legal…"}
-            </div>
-            <label>
-              <input type="checkbox" disabled={!consentText?.text} checked={values.consent}
-                onChange={event => onChange({ consent: event.target.checked })} />
-              Li e aceito o aviso acima
-            </label>
-          </>
-        )}
-      </div>
-
-      <footer>
-        {stepIndex > 0 && (
-          <button type="button" onClick={() => navigate(stepIndex - 1)}>
-            <ArrowLeft size={15} /> Voltar
-          </button>
-        )}
-        {step === "consent" ? (
-          <button type="button" className="primary" disabled={!canStart} onClick={onStart}>
-            {isInterview ? "Iniciar entrevista" : "Iniciar gravação"}
-          </button>
-        ) : (
-          <button type="button" className="primary" disabled={!canContinue} onClick={() => navigate(stepIndex + 1)}>
-            Próximo <ArrowRight size={15} />
-          </button>
-        )}
-      </footer>
-    </section>
-  );
+      {history && !editing && <TeamMemoryPanel key={values.projectId} projectId={values.projectId}/>}
+      {!history && !editing && <>
+        {interview ? <p className="meet-hint">Entrevista ativa com sugestões de resposta.</p> :
+          <MeetingModes value={values.sessionMode} onChange={sessionMode => onChange({ sessionMode })}/>}
+        <div className="meet-row meet-wrap">
+          <label className="meet-check"><input type="checkbox" disabled={!cloudAllowed} checked={values.useCloud}
+            onChange={e => onChange({ useCloud: e.target.checked })}/>Processar na nuvem</label>
+          <span className="meet-end">{interview || captureMode !== "microphone" ? "Computador + microfone" : "Microfone"}</span>
+        </div>
+        <details>
+          <summary><SlidersHorizontal size={13}/> Perfil, objetivo e instruções</summary>
+          <div className="meet-stack">
+            <label>Perfil<select value={values.profileId} onChange={e => onChange({ profileId: e.target.value })}>
+              {profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select></label>
+            <label>Objetivo opcional<textarea maxLength={4000} value={values.objective}
+              placeholder={templates.find(t => t.id === values.templateId)?.objective || "Qual é o foco da reunião?"}
+              onChange={e => onChange({ objective: e.target.value })}/></label>
+            <label>Prompt adicional opcional<textarea maxLength={8000} value={values.customPrompt}
+              placeholder="Ex. Destaque riscos de prazo e sugira alternativas."
+              onChange={e => onChange({ customPrompt: e.target.value })}/></label>
+            {values.sessionMode !== "passive" && <>
+              <label>Seus apelidos<input value={values.aliasesText} placeholder="Separe com vírgulas"
+                onChange={e => onChange({ aliasesText: e.target.value })}/></label>
+              <label className="meet-check"><input type="checkbox" checked={values.questionOnlyMode}
+                onChange={e => onChange({ questionOnlyMode: e.target.checked })}/>Detectar perguntas somente por regras locais</label>
+            </>}
+          </div>
+        </details>
+        <details><summary>Aviso de captura e privacidade</summary>
+          <div className="meet-text">{consent?.text}</div>
+          <p>Atas, transcrições e sugestões ficam no histórico local até serem excluídas. O áudio segue a preferência de Captura áudio.</p>
+          <p>{values.useCloud ? "Áudio, contexto do projeto e transcrição podem ser enviados aos provedores configurados. O histórico só é enviado se ativado no projeto." :
+            "Transcrição com Whisper e análise com Llama no computador."}</p>
+        </details>
+      </>}
+      {error && <p role="alert">{error}</p>}
+    </div>
+    {!editing && !history && <button className="meet-primary" disabled={!consent?.text || !values.profileId || starting}
+      onClick={() => consent && onStart(consent.version)}><CircleDot size={14}/>{starting ? "Preparando…" : "Concordo e inicio a reunião"}</button>}
+  </section>;
 }

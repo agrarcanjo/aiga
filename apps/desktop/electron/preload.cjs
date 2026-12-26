@@ -105,6 +105,7 @@ contextBridge.exposeInMainWorld("desktopApi", {
   setWindowOpacity: (opacity) => ipcRenderer.invoke("window:set-opacity", { opacity }),
   setComposerHeight: (extra) => ipcRenderer.invoke("window:composer-height", extra),
   setWindowLayout: (layout) => ipcRenderer.invoke("window:set-layout", { layout }),
+  openWindowsSoundSettings: () => ipcRenderer.invoke("audio:settings:open"),
   listAudioSources: () => ipcRenderer.invoke("audio:sources:list"),
   getDesktopLoopbackSource: () => ipcRenderer.invoke("audio:loopback:desktop-source"),
   testAudioSource: (payload) => ipcRenderer.invoke("audio:source:test", payload),
@@ -167,6 +168,15 @@ contextBridge.exposeInMainWorld("desktopApi", {
   stopMeetingSession: (payload) => ipcRenderer.invoke("meeting:session:stop", payload),
   cancelMeetingSession: (payload) => ipcRenderer.invoke("meeting:session:cancel", payload),
   appendMeetingTranscript: (payload) => ipcRenderer.invoke("meeting:transcript:append", payload),
+  listMeetingProjects: () => ipcRenderer.invoke("meeting:projects:list"),
+  saveMeetingProject: (payload) => ipcRenderer.invoke("meeting:projects:save", payload),
+  askMeetingQuestion: payload => ipcRenderer.invoke("meeting:question", payload),
+  processMeetingAudio: (payload) => ipcRenderer.invoke("meeting:audio", payload),
+  onMeetingStopRequested: listener => {
+    const wrapped = (_, id) => listener(id);
+    ipcRenderer.on("meeting:stop-requested", wrapped);
+    return () => ipcRenderer.removeListener("meeting:stop-requested", wrapped);
+  },
   listContextProfiles: () => ipcRenderer.invoke("context:profiles:list"),
   saveContextProfile: (payload) => ipcRenderer.invoke("context:profiles:save", payload),
   deleteContextProfile: (payload) => ipcRenderer.invoke("context:profiles:delete", payload),
@@ -209,7 +219,7 @@ contextBridge.exposeInMainWorld("desktopApi", {
   },
   dismissMeetingActiveAlert: (payload) =>
     ipcRenderer.invoke("meeting:active:dismiss", payload),
-  listTeamMemory: () => ipcRenderer.invoke("context:team-memory:list"),
+  listTeamMemory: payload => ipcRenderer.invoke("context:team-memory:list", payload),
   deleteTeamMemoryItem: (payload) => ipcRenderer.invoke("context:team-memory:delete", payload),
   getTranslationConsentText: () => ipcRenderer.invoke("translation:consent:get"),
   startTranslationSession: (payload) => ipcRenderer.invoke("translation:session:start", payload),

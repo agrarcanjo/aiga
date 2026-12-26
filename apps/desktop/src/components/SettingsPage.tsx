@@ -1,3 +1,4 @@
+import { EyeOff, Monitor, ShieldCheck, Save, RefreshCw, Code2, Type } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type {
   ContentProtectionStatus,
@@ -66,7 +67,7 @@ const NAV: { id: SettingsTabId; label: string }[] = [
   { id: "ia", label: "IA e modelos" },
   { id: "environment", label: "Ambiente" },
   { id: "flags", label: "Feature flags" },
-  { id: "audio", label: "Captura áudio" },
+  { id: "audio", label: "Captura de áudio" },
   { id: "screen", label: "Captura tela" },
   { id: "microphone", label: "Microfone" },
   { id: "resources", label: "Recursos (chat)" },
@@ -173,6 +174,7 @@ function ResourceToggle({ label, description, value, onChange }: ResourceToggleP
 
 export interface SettingsPageProps {
   initialTab?: SettingsTabId;
+  prepareMeeting?: (projectId: string) => void;
   onClose: () => void;
   opacity: number;
   onOpacityChange: (value: number) => void;
@@ -187,6 +189,7 @@ export interface SettingsPageProps {
 
 export function SettingsPage({
   initialTab = "general",
+  prepareMeeting,
   onClose,
   opacity,
   onOpacityChange,
@@ -382,7 +385,7 @@ export function SettingsPage({
   async function runPurge(): Promise<void> {
     const r = await window.desktopApi.runRetentionPurge();
     setPurgeStatus(
-      `Purge: ${r.deletedFiles} arquivo(s) removido(s), retenção ${r.retentionDays} dias.`
+      `${r.deletedFiles} arquivo(s) removido(s) · retenção de ${r.retentionDays} dias.`
     );
   }
 
@@ -415,7 +418,7 @@ export function SettingsPage({
     >
       <nav
         style={{
-          width: 220,
+          width: "clamp(140px, 23vw, 220px)",
           flexShrink: 0,
           borderRight: `1px solid ${C.border}`,
           overflowY: "auto",
@@ -491,127 +494,65 @@ export function SettingsPage({
           </button>
         </div>
 
-        <div style={{ flex: 1, overflowY: "auto", padding: "20px 28px 28px" }}>
+        <div style={{ flex: 1, overflowY: "auto", padding: "clamp(12px, 2.5vw, 24px)" }}>
           {tab === "general" && globalPending.length > 0 && (
-            <SetupNoticeBanner items={globalPending} onGoToTab={goToTab} />
+            <details className="meet-pending"><summary>Configurações pendentes ({globalPending.length})</summary>
+              <SetupNoticeBanner items={globalPending} onGoToTab={goToTab} />
+            </details>
           )}
           {tab !== "general" && currentTabPending.length > 0 && (
             <SetupNoticeBanner items={currentTabPending} onGoToTab={goToTab} />
           )}
 
           {tab === "general" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 640 }}>
-              <p style={{ color: C.textMuted, fontSize: 12, margin: 0, lineHeight: 1.5 }}>
-                Comportamento da janela, linguagem de código e opacidade no modo stealth.
-              </p>
-              <label style={{ display: "flex", gap: 10, fontSize: 13, color: C.text }}>
-                <input
-                  type="checkbox"
-                  checked={nonStealthModeEnabled}
-                  onChange={(e) => setNonStealthModeEnabled(e.target.checked)}
-                  style={{ accentColor: C.accent }}
-                />
-                <span>
-                  <strong>Modo não-stealth</strong>
-                  <br />
-                  <span style={{ color: C.textMuted, fontSize: 12 }}>
-                    Janela opaca, na barra de tarefas, sem proteção de conteúdo.
+            <div className="meet-ui meet-stack meet-settings" onChange={() => setGeneralStatus("")}>
+              <strong>Visibilidade da janela</strong>
+              <div className="meet-columns">
+                {[{ visible: false, label: "Modo oculto", Icon: EyeOff }, { visible: true, label: "Modo normal", Icon: Monitor }].map(({ visible, label, Icon }) =>
+                  <button type="button" key={label} aria-pressed={visible === nonStealthModeEnabled}
+                    onClick={() => { setGeneralStatus(""); setNonStealthModeEnabled(visible); }}>
+                    <Icon size={17}/>{label}
+                  </button>)}
+              </div>
+              {nonStealthModeEnabled ? <p className="meet-hint">Janela opaca, visível na barra de tarefas e no compartilhamento de tela.</p> :
+                <label>Opacidade no modo oculto · {Math.round(opacity * 100)}%
+                  <input type="range" min={5} max={100} step={5} value={Math.round(opacity * 100)}
+                    onChange={e => void onOpacityChange(Number(e.target.value) / 100)} />
+                </label>}
+              <div className="meet-section">
+                <div className="meet-row meet-wrap">
+                  <ShieldCheck size={16}/><strong>Proteção de tela</strong>
+                  <span style={{ color: protection?.enabled ? "#82dcb4" : "#ffc880" }}>
+                    {protection ? protection.enabled ? "Ativa" : "Desativada" : "Indisponível"}
                   </span>
-                </span>
-              </label>
-              <label style={{ color: C.textMuted, fontSize: 12 }}>Linguagem padrão para código</label>
-              <select
-                value={defaultCodeLanguage}
-                onChange={(e) => setDefaultCodeLanguage(e.target.value)}
-                style={is}
-              >
-                {CODE_LANGUAGE_OPTIONS.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-              <label style={{ color: C.textMuted, fontSize: 12 }}>
-                Tamanho da fonte do chat / legendas: {chatFontSize}px
-              </label>
-              <input
-                type="range"
-                min={11}
-                max={22}
-                step={1}
-                value={chatFontSize}
-                onChange={(e) => setChatFontSize(Number(e.target.value))}
-                style={{ width: "100%", accentColor: C.accent }}
-              />
-              <label style={{ color: C.textMuted, fontSize: 12 }}>
-                Opacidade stealth: {Math.round(opacity * 100)}%
-              </label>
-              <input
-                type="range"
-                min={5}
-                max={100}
-                step={5}
-                value={Math.round(opacity * 100)}
-                onChange={(e) => void onOpacityChange(Number(e.target.value) / 100)}
-                style={{ width: "100%", accentColor: C.accent }}
-              />
-              <button type="button" style={pb} onClick={() => void saveGeneral()}>
-                Salvar geral
-              </button>
-              {generalStatus && <span style={{ color: C.success, fontSize: 12 }}>{generalStatus}</span>}
-
-              <div
-                style={{
-                  border: `1px solid ${protection && !protection.platformSupported ? C.error : C.border}`,
-                  borderRadius: 6,
-                  padding: 12,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 6,
-                }}
-              >
-                <span style={{ color: C.text, fontSize: 13, fontWeight: 600 }}>
-                  Proteção contra compartilhamento de tela
-                </span>
-                <span
-                  style={{
-                    color: protection?.enabled ? C.success : C.error,
-                    fontSize: 12,
-                    userSelect: "text",
-                  }}
-                >
-                  {protection
-                    ? `${protection.enabled ? "Ativa" : "Desativada"} · ${protection.windowCount} janela(s) · ${protection.platformDetail}`
-                    : "Status indisponível."}
-                </span>
-                {protection && !protection.platformSupported && (
-                  <span style={{ color: C.error, fontSize: 11 }}>
-                    Neste sistema a janela pode aparecer no compartilhamento. Use o full stealth
-                    (Ctrl+Shift+H) ou compartilhe apenas uma janela específica.
-                  </span>
-                )}
-                <button type="button" style={sb} onClick={() => void load()}>
-                  Reaplicar e verificar
-                </button>
+                  <button className="meet-end meet-link" type="button" onClick={async () => {
+                    try { setProtection(await window.desktopApi.getContentProtectionStatus()); }
+                    catch { setProtection(null); }
+                  }}><RefreshCw size={13}/>Verificar</button>
+                </div>
+                {protection && <p className="meet-hint">{protection.platformSupported ? protection.platformDetail :
+                  "A janela pode aparecer no compartilhamento. Compartilhe apenas a janela desejada."}</p>}
+              </div>
+              <div className="meet-columns">
+                <label><strong className="meet-row"><Code2 size={16}/>Linguagem de código</strong>
+                  <select value={defaultCodeLanguage} onChange={e => setDefaultCodeLanguage(e.target.value)}>
+                    {CODE_LANGUAGE_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+                  </select>
+                </label>
+                <label><strong className="meet-row"><Type size={15}/>Fonte do chat · {chatFontSize}px</strong>
+                  <input type="range" min={11} max={22} step={1} value={chatFontSize} onChange={e => setChatFontSize(Number(e.target.value))} />
+                </label>
+              </div>
+              <div className="meet-row meet-wrap">
+                <button className="meet-primary" type="button" onClick={() => void saveGeneral().catch(e => setGeneralStatus(e.message))}>
+                  <Save size={15}/>Salvar alterações</button>
+                <span role="status">{generalStatus}</span>
               </div>
             </div>
           )}
 
-          {tab === "meeting" && (
-            <div style={{ maxWidth: 720 }}>
-              <MeetingSettings inputStyle={is} primaryBtn={pb} secondaryBtn={sb} />
-              <div style={{ marginTop: 16, display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button type="button" style={sb} onClick={() => void runPurge()}>
-                  Executar purge de retenção agora
-                </button>
-                {purgeStatus && (
-                  <span style={{ color: C.textMuted, fontSize: 11, alignSelf: "center" }}>
-                    {purgeStatus}
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
+          {tab === "meeting" && <MeetingSettings inputStyle={is} primaryBtn={pb} secondaryBtn={sb}
+            prepareMeeting={prepareMeeting} purge={runPurge} purgeStatus={purgeStatus} />}
 
           {tab === "translation" && (
             <div style={{ maxWidth: 560 }}>
@@ -643,7 +584,7 @@ export function SettingsPage({
 
           {tab === "audio" && (
             <div style={{ maxWidth: 560 }}>
-              <AudioCaptureSettings inputStyle={is} primaryBtn={pb} secondaryBtn={sb} />
+              <AudioCaptureSettings />
             </div>
           )}
 

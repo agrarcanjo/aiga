@@ -2,7 +2,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const { app } = require("electron");
+
 
 const SEED_PROFILES = [
   {
@@ -29,7 +29,8 @@ const SEED_PROFILES = [
 
 function createContextStore(options) {
   const logger = options.logger;
-  const baseDir = path.join(app.getPath("userData"), "contexts");
+  const baseDir = options.baseDir || path.join(require("electron").app.getPath("userData"), "contexts");
+  const projectsPath = path.join(baseDir, "projects.json");
   const profilesPath = path.join(baseDir, "profiles.json");
   const teamMemoryPath = path.join(baseDir, "team-memory.json");
 
@@ -50,6 +51,33 @@ function createContextStore(options) {
     if (!fs.existsSync(teamMemoryPath)) {
       fs.writeFileSync(teamMemoryPath, JSON.stringify({ items: [] }, null, 2), "utf-8");
     }
+  }
+
+  function writeJson(file, data) {
+    const tmp = file + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  }
+
+  function listProjects() {
+    ensure();
+    return fs.existsSync(projectsPath) ? JSON.parse(fs.readFileSync(projectsPath, "utf8")).projects : [];
+  }
+
+  function saveProject(input) {
+    const projects = listProjects();
+    const current = projects.find(p => p.id === input.id);
+    if (input.id && !current) throw new Error("Projeto não encontrado.");
+    const name = input.name.trim();
+    if (!name || projects.some(p => p.id !== input.id && p.name.localeCompare(name, "pt", { sensitivity: "accent" }) === 0)) {
+      throw new Error("Escolha um nome de projeto único.");
+    }
+    const project = { id: current?.id || randomUUID(), name, context: input.context.trim(),
+      useHistory: Boolean(input.useHistory) };
+    if (current) Object.assign(current, project);
+    else projects.push(project);
+    writeJson(projectsPath, { projects });
+    return project;
   }
 
   function listProfiles() {
@@ -97,7 +125,7 @@ function createContextStore(options) {
       createdAtIso: new Date().toISOString(),
       ...entry
     });
-    fs.writeFileSync(teamMemoryPath, JSON.stringify({ items }, null, 2), "utf-8");
+    writeJson(teamMemoryPath, { items });
   }
 
   function listTeamMemory() {
@@ -110,7 +138,7 @@ function createContextStore(options) {
     ensure();
     const raw = JSON.parse(fs.readFileSync(teamMemoryPath, "utf-8"));
     const items = (raw.items || []).filter((i) => i.id !== itemId);
-    fs.writeFileSync(teamMemoryPath, JSON.stringify({ items }, null, 2), "utf-8");
+    writeJson(teamMemoryPath, { items });
     return items;
   }
 
@@ -129,7 +157,7 @@ function createContextStore(options) {
       createdAtIso: items[idx].createdAtIso,
       updatedAtIso: new Date().toISOString()
     };
-    fs.writeFileSync(teamMemoryPath, JSON.stringify({ items }, null, 2), "utf-8");
+    writeJson(teamMemoryPath, { items });
     return items[idx];
   }
 
@@ -161,6 +189,8 @@ function createContextStore(options) {
   }
 
   return {
+    listProjects,
+    saveProject,
     listProfiles,
     saveProfile,
     getProfile,

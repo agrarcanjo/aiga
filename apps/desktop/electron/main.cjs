@@ -299,10 +299,7 @@ if (ownsInstance) app.whenReady().then(() => {
   let translationSession;
   const meetingTrayService = createMeetingTrayService({
     logger,
-    onStop: (sessionId) =>
-      meetingOrchestrator?.stopSession({ sessionId }).catch((err) => {
-        logger.error("Tray stop meeting failed", { message: String(err) });
-      }),
+    onStop: (sessionId) => mainWindowRef?.webContents.send("meeting:stop-requested", sessionId),
     onCancel: (sessionId) => {
       try {
         meetingOrchestrator?.cancelSession({ sessionId });
@@ -340,7 +337,10 @@ if (ownsInstance) app.whenReady().then(() => {
     llmProviderRegistry,
     contextStore,
     tokenUsageTracker,
-    localProvider,
+    llamaServerManager,
+    whisperCliManager,
+    meetingAudioArchive,
+    getEffectiveFlags: () => resolveFeatureFlags(settingsStore.getFeatureFlags(), envConfig).effective,
     settingsStore,
     audioSourceValidator,
     audioLoopbackCapture,

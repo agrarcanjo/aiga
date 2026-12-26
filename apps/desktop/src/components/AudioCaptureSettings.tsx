@@ -1,284 +1,211 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Activity, Check, ExternalLink, FolderOpen, Mic, MonitorSpeaker, Radio, RotateCcw, Square, Volume2 } from "lucide-react";
 import { AudioCaptureHud, useMicrophoneLevel } from "./AudioCaptureHud";
-import { openCaptureStream, stopMediaStream, testCaptureSource } from "../lib/systemAudioCapture";
+import { openCaptureStream, systemOutput } from "../lib/systemAudioCapture";
+import { OutputNotice } from "./OutputNotice";
+import "./audioCapture.css";
 
-type CaptureMode = "microphone" | "system_loopback";
+type Mode = "microphone" | "system_loopback";
+type Input = Awaited<ReturnType<typeof openCaptureStream>>;
+type Reading = { source: Mode; stream: MediaStream; timed: boolean };
+type Result = { ok: boolean; message: string };
+const errorText = (e: unknown) => e instanceof Error ? e.message : String(e);
+const api = window.desktopApi;
 
-interface AudioCaptureSettingsProps {
-  inputStyle: React.CSSProperties;
-  primaryBtn: React.CSSProperties;
-  secondaryBtn: React.CSSProperties;
-}
-
-const C = {
-  border: "#2e2e2e",
-  text: "#e5e5e5",
-  textMuted: "#888",
-  success: "#22c55e",
-  error: "#ef4444",
-};
-
-function modeLabel(mode: CaptureMode): string {
-  return mode === "microphone" ? "Microfone" : "Saída do sistema";
-}
-
-export function AudioCaptureSettings({
-  inputStyle,
-  primaryBtn,
-  secondaryBtn,
-}: AudioCaptureSettingsProps): JSX.Element {
-  const [mode, setMode] = useState<CaptureMode>("system_loopback");
-  const [platformSupported, setPlatformSupported] = useState(true);
-  const [testResult, setTestResult] = useState("");
-  const [testing, setTesting] = useState(false);
-  const [saveStatus, setSaveStatus] = useState("");
-  const [monitoring, setMonitoring] = useState(false);
-  const [monitorStream, setMonitorStream] = useState<MediaStream | null>(null);
-  const [saveRecordings, setSaveRecordings] = useState(false);
-  const [recordingsPath, setRecordingsPath] = useState("");
-  const [defaultRecordingsPath, setDefaultRecordingsPath] = useState("");
-  const hydratedRef = useRef(false);
-  const monitorSourceRef = useRef<MediaStream | null>(null);
-
-  const liveLevel = useMicrophoneLevel(monitorStream, monitoring, {
-    mode,
-    label: modeLabel(mode),
+function Meter({ reading, onResult }: { reading: Reading; onResult: (result: Result) => void }) {
+  const mic = reading.source === "microphone";
+  const level = useMicrophoneLevel(reading.stream, true, {
+    mode: reading.source, label: mic ? "Microfone" : "Computador",
   });
-
-  const persistCapture = useCallback(
-    async (nextMode: CaptureMode, nextSave?: boolean, nextPath?: string) => {
-      await window.desktopApi.saveAudioCapture({
-        mode: nextMode,
-        deviceId: "",
-        saveRecordings: nextSave ?? saveRecordings,
-        recordingsPath: nextPath ?? recordingsPath,
-      });
-      setSaveStatus("Perfil de captura salvo.");
-    },
-    [saveRecordings, recordingsPath]
-  );
-
-  const stopMonitor = useCallback(() => {
-    stopMediaStream(monitorSourceRef.current);
-    monitorSourceRef.current = null;
-    setMonitorStream(null);
-    setMonitoring(false);
-  }, []);
+  const peak = useRef(-90);
+  useEffect(() => {
+    peak.current = Math.max(peak.current, level?.peakDbFs ?? -90);
+  }, [level]);
 
   useEffect(() => {
-    void (async () => {
-      const [settingsRes, defaults, sources] = await Promise.all([
-        window.desktopApi.getSettings(),
-        window.desktopApi.getAudioRecordingsDefaults(),
-        window.desktopApi.listAudioSources().catch(() => null),
-      ]);
+    if (!reading.timed) return;
+    const timer = setTimeout(() => {
+      const ok = peak.current > -60;
+      onResult({ ok, message: ok ? "Sinal detectado · pico de " + peak.current + " dB"
+        : mic ? "Sem sinal. Confira o dispositivo na aba Microfone."
+          : "Sem sinal. Reproduza um áudio e confira se o aplicativo usa a saída padrão do Windows." });
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [reading, onResult, mic]);
 
-      if (sources) {
-        setPlatformSupported(sources.platformSupported !== false);
-      }
+  return <>
+    <AudioCaptureHud level={level} compact/>
+    <p>{mic ? "Fale ao microfone." : "Reproduza um vídeo ou o áudio da reunião."}</p>
+  </>;
+}
 
-      const ac = settingsRes.settings.audioCapture;
-      const nextMode: CaptureMode = ac?.mode === "microphone" ? "microphone" : "system_loopback";
+export function AudioCaptureSettings() {
+  const [mode, setMode] = useState<Mode>("system_loopback");
+  const [mic, setMic] = useState({ id: "", label: "" });
+  const [windows, setWindows] = useState(true);
+  const [ready, setReady] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+  const [record, setRecord] = useState(false);
+  const [folder, setFolder] = useState("");
+  const savedFolder = useRef("");
+  const [defaultPath, setDefaultPath] = useState("");
+  const [result, setResult] = useState<Result>();
+  const [opening, setOpening] = useState(false);
+  const [reading, setReading] = useState<Reading>();
+  const capture = useRef<Input>();
+  const request = useRef(0);
+  const output = useSyncExternalStore(systemOutput.subscribe, systemOutput.snapshot);
 
-      setMode(nextMode);
-      setDefaultRecordingsPath(defaults.defaultPath || "");
-      setRecordingsPath(ac?.recordingsPath || defaults.recordingsPath || defaults.defaultPath);
-      setSaveRecordings(Boolean(ac?.saveRecordings ?? defaults.saveRecordings));
-
-      if (ac?.mode !== nextMode || (ac?.deviceId || "") !== "") {
-        await window.desktopApi.saveAudioCapture({ mode: nextMode, deviceId: "" });
-      }
-
-      hydratedRef.current = true;
-    })();
+  const release = useCallback(() => {
+    request.current++;
+    capture.current?.close();
+    capture.current = undefined;
   }, []);
 
-  useEffect(() => stopMonitor, [stopMonitor]);
+  const stop = useCallback((final?: Result) => {
+    release();
+    setReading(undefined);
+    setOpening(false);
+    setResult(final);
+  }, [release]);
 
-  async function handleToggleMonitor(): Promise<void> {
-    if (monitoring) {
-      stopMonitor();
-      return;
-    }
+  useEffect(() => {
+    let disposed = false;
+    void Promise.all([api.getSettings(), api.getAudioRecordingsDefaults(), api.listAudioSources()])
+      .then(([{ settings }, defaults, sources]) => {
+        if (disposed) return;
+        const ac = settings.audioCapture;
+        setMode(ac?.mode === "microphone" ? "microphone" : "system_loopback");
+        setWindows(sources.platformSupported !== false);
+        setMic({ id: settings.selectedAudioInputDeviceId || "", label: settings.selectedAudioInputDeviceLabel || "Microfone padrão" });
+        setRecord(ac?.saveRecordings ?? defaults.saveRecordings);
+        setDefaultPath(defaults.defaultPath);
+        savedFolder.current = ac?.recordingsPath || defaults.recordingsPath || defaults.defaultPath;
+        setFolder(savedFolder.current);
+        setReady(true);
+      }).catch(e => setError(errorText(e)));
+    return () => {
+      disposed = true;
+      release();
+    };
+  }, [release]);
+
+  useEffect(() => {
+    setResult(undefined);
+  }, [output.label]);
+
+  async function save(patch: Parameters<typeof api.saveAudioCapture>[0]) {
+    setError("");
+    setSaving(true);
+    setSaved(false);
     try {
-      const opened = await openCaptureStream(mode);
-      monitorSourceRef.current = opened.stream;
-      setMonitorStream(opened.audioStream);
-      setMonitoring(true);
+      const { audioCapture } = await api.saveAudioCapture(patch);
+      if (audioCapture) {
+        setMode(audioCapture.mode === "microphone" ? "microphone" : "system_loopback");
+        setRecord(!!audioCapture.saveRecordings);
+        savedFolder.current = audioCapture.recordingsPath || defaultPath;
+        setFolder(savedFolder.current);
+      }
+      setSaved(true);
     } catch (e) {
-      setTestResult(`✗ ${e instanceof Error ? e.message : "Falha ao abrir a fonte."}`);
-    }
+      setError(errorText(e));
+    } finally { setSaving(false); }
   }
 
-  async function handleTest(): Promise<void> {
-    if (monitoring) {
-      stopMonitor();
-    }
-    setTesting(true);
-    setTestResult("Testando… reproduza áudio na fonte selecionada.");
+  async function monitor(source: Mode, timed: boolean) {
+    stop();
+    const id = request.current;
+    setOpening(true);
     try {
-      const r = await testCaptureSource(mode, mode === "microphone" ? 2000 : 3000);
-      setTestResult(r.ok ? `✓ ${r.message}` : `✗ ${r.message}`);
-    } finally {
-      setTesting(false);
+      const input = await openCaptureStream(source, mic.id);
+      if (id !== request.current) { input.close(); return; }
+      capture.current = input;
+      if (source === "microphone") input.audioStream.getAudioTracks()[0].onended = () =>
+        stop({ ok: false, message: "Microfone desconectado." });
+      setReading({ source, stream: input.audioStream, timed });
+      setOpening(false);
+    } catch (e) {
+      if (id === request.current) stop({ ok: false, message: errorText(e) });
     }
   }
 
-  async function handleModeChange(nextMode: CaptureMode): Promise<void> {
-    if (monitoring) {
-      stopMonitor();
-    }
-    setMode(nextMode);
-    setTestResult("");
-    if (hydratedRef.current) {
-      await persistCapture(nextMode);
-    }
+  async function pickFolder() {
+    try {
+      const selection = await api.pickAudioRecordingsFolder();
+      if (!selection.canceled && selection.path) await save({ recordingsPath: selection.path });
+    } catch (e) { setError(errorText(e)); }
   }
 
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <p style={{ color: C.textMuted, fontSize: 12, margin: 0 }}>
-        A captura da <strong>saída do sistema</strong> (Teams/Meet/Zoom no alto-falante) usa o
-        compartilhamento de áudio do próprio Electron — não depende de <code>ffmpeg</code>. O áudio
-        capturado é o do <strong>dispositivo de reprodução padrão do Windows</strong>. Alterações são
-        salvas automaticamente.
-      </p>
+  const computer = mode === "system_loopback";
+  const disabled = !ready || saving;
+  const active = reading || opening;
+  const testSource = (source: Mode) => <div className="audio-actions">
+    {active ? <>
+      <button type="button" onClick={() => stop()}><Square size={13}/>Parar {opening ? "abertura" : reading?.timed ? "teste" : "medidor"}</button>
+      {reading?.source === "system_loopback" && !reading.timed && output.phase === "ready" &&
+        <button type="button" onClick={systemOutput.reconnect}><RotateCcw size={15}/>Reconectar saída</button>}
+    </> :
+      <>
+        <button type="button" className="audio-primary" onClick={() => monitor(source, true)}><Activity size={15}/>Testar por 3 s</button>
+        <button type="button" onClick={() => monitor(source, false)}><Radio size={15}/>Medidor ao vivo</button>
+        {computer && <button type="button" onClick={() => monitor("microphone", true)}><Mic size={15}/>Testar microfone</button>}
+      </>}
+  </div>;
 
-      {!platformSupported && (
-        <p style={{ color: C.error, fontSize: 12 }}>
-          Captura da saída do sistema disponível apenas no Windows.
-        </p>
-      )}
-
-      <label style={{ color: C.textMuted, fontSize: 12 }}>Modo de captura</label>
-      <select
-        value={mode}
-        onChange={(e) => void handleModeChange(e.target.value as CaptureMode)}
-        style={inputStyle}
-      >
-        <option value="system_loopback">Saída do sistema (padrão — recomendado)</option>
-        <option value="microphone">Microfone</option>
-      </select>
-
-      {mode === "system_loopback" && (
-        <p style={{ color: C.textMuted, fontSize: 11, margin: 0 }}>
-          Para trocar a fonte, altere o dispositivo de reprodução padrão em Windows → Configurações →
-          Sistema → Som.
-        </p>
-      )}
-
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button type="button" style={primaryBtn} disabled={testing} onClick={() => void handleTest()}>
-          {testing ? "Testando…" : "Testar fonte (3s)"}
-        </button>
-        <button type="button" style={secondaryBtn} onClick={() => void handleToggleMonitor()}>
-          {monitoring ? "Parar medidor ao vivo" : "Medidor ao vivo (dB)"}
-        </button>
-      </div>
-
-      {monitoring && (
-        <AudioCaptureHud
-          level={
-            liveLevel || {
-              capturing: true,
-              mode,
-              label: modeLabel(mode),
-              dbFs: -90,
-              peakDbFs: -90,
-            }
-          }
-        />
-      )}
-
-      <div
-        style={{
-          borderTop: `1px solid ${C.border}`,
-          paddingTop: 14,
-          display: "flex",
-          flexDirection: "column",
-          gap: 10,
-        }}
-      >
-        <span style={{ color: C.text, fontSize: 13, fontWeight: 600 }}>Áudios de reunião</span>
-        <p style={{ color: C.textMuted, fontSize: 12, margin: 0 }}>
-          Quando ativo, salva os chunks de captura (reunião/entrevista/tradução) em disco. Padrão da
-          aplicação: pasta em dados do usuário.
-        </p>
-        <label style={{ display: "flex", gap: 8, fontSize: 12, color: C.text, alignItems: "center" }}>
-          <input
-            type="checkbox"
-            checked={saveRecordings}
-            onChange={(e) => {
-              const next = e.target.checked;
-              setSaveRecordings(next);
-              if (hydratedRef.current) {
-                void persistCapture(mode, next, recordingsPath);
-              }
-            }}
-          />
-          Salvar áudios das sessões com captura
-        </label>
-        <label style={{ color: C.textMuted, fontSize: 12 }}>Pasta de gravações</label>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <input
-            type="text"
-            value={recordingsPath || defaultRecordingsPath}
-            readOnly
-            style={{ ...inputStyle, flex: 1, minWidth: 220 }}
-            title={recordingsPath || defaultRecordingsPath}
-          />
-          <button
-            type="button"
-            style={secondaryBtn}
-            onClick={() => {
-              void (async () => {
-                const picked = await window.desktopApi.pickAudioRecordingsFolder();
-                if (picked.canceled || !picked.path) return;
-                setRecordingsPath(picked.path);
-                if (hydratedRef.current) {
-                  await persistCapture(mode, saveRecordings, picked.path);
-                }
-              })();
-            }}
-          >
-            Escolher pasta…
-          </button>
-          <button
-            type="button"
-            style={secondaryBtn}
-            onClick={() => {
-              setRecordingsPath(defaultRecordingsPath);
-              if (hydratedRef.current) {
-                void persistCapture(mode, saveRecordings, "");
-              }
-            }}
-          >
-            Usar padrão
-          </button>
-        </div>
-        {defaultRecordingsPath && (
-          <p style={{ color: C.textMuted, fontSize: 11, margin: 0 }}>
-            Padrão: <code>{defaultRecordingsPath}</code>
-          </p>
-        )}
-      </div>
-
-      {testResult && (
-        <p
-          style={{
-            color: testResult.startsWith("✓") ? C.success : C.error,
-            fontSize: 12,
-            margin: 0,
-            userSelect: "text",
-            WebkitUserSelect: "text",
-            cursor: "text",
-            whiteSpace: "pre-wrap",
-          }}
-        >
-          {testResult}
-        </p>
-      )}
-      {saveStatus && <p style={{ color: C.success, fontSize: 12, margin: 0 }}>{saveStatus}</p>}
+  return <section className="audio-settings">
+    <div className="audio-heading"><strong>Fontes da reunião</strong>
+      {saving ? <small>Salvando…</small> : saved && <small role="status"><Check size={13}/>Salvo</small>}
     </div>
-  );
+    <div className="audio-modes">
+      {(["system_loopback", "microphone"] as const).map(option => <button key={option} type="button"
+        disabled={disabled || (!windows && option !== "microphone")} aria-pressed={mode === option}
+        onClick={() => {
+          if (mode === option) return;
+          stop();
+          void save({ mode: option, deviceId: option === "system_loopback" ? "default" : "" });
+        }}>
+        {option === "microphone" ? <><Mic size={18}/>Só microfone</> : <><MonitorSpeaker size={18}/>Computador + microfone</>}
+      </button>)}
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {ready && <div className="audio-preview">
+      <div className="audio-device">
+        {computer ? <Volume2 size={20}/> : <Mic size={20}/>}
+        <div><small>{computer ? "Saída padrão do Windows" : "Entrada selecionada"}</small>
+          <strong>{computer ? output.label || "Automática" : mic.label}</strong>
+        </div>
+        {computer && windows && <button type="button" onClick={() => void api.openWindowsSoundSettings().catch(e => setError(errorText(e)))}>
+          Som do Windows <ExternalLink size={13}/></button>}
+      </div>
+      {computer && <p>{windows ? "O AIGA acompanha a troca entre fones e alto-falantes nas reuniões e no Live." :
+        "A captura do computador está disponível no Windows."}</p>}
+      {(!computer || windows) && testSource(mode)}
+      {computer && <OutputNotice/>}
+      {reading && (reading.source === "microphone" || output.phase === "ready") && <Meter reading={reading} onResult={stop}/>}
+      {result && <p role="status" className={result.ok ? "audio-ok" : "audio-warn"}>{result.message}</p>}
+    </div>}
+    <div className="audio-recordings">
+      <label><input type="checkbox" checked={record} disabled={disabled}
+        onChange={e => void save({ saveRecordings: e.target.checked })}/>Salvar áudio das reuniões</label>
+      {record && <>
+        <p>Pasta de gravações</p>
+        <div className="audio-actions">
+          <input type="text" aria-label="Pasta de gravações" value={folder} disabled={disabled}
+            onChange={e => { setFolder(e.target.value); setSaved(false); }}
+            onBlur={() => {
+              if (folder !== savedFolder.current) {
+                void save({ recordingsPath: folder.trim() === defaultPath ? "" : folder.trim() });
+              }
+            }}
+            onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}/>
+          <button type="button" disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={pickFolder}><FolderOpen size={15}/>Escolher</button>
+          <button type="button" aria-label="Restaurar pasta padrão" data-tip="Restaurar pasta padrão"
+            disabled={disabled || folder === defaultPath} onMouseDown={e => e.preventDefault()}
+            onClick={() => void save({ recordingsPath: "" })}><RotateCcw size={15}/></button>
+        </div>
+      </>}
+    </div>
+  </section>;
 }

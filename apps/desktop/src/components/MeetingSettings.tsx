@@ -1,193 +1,102 @@
 import { useEffect, useState } from "react";
-import type {
-  LlmSettingsPublic,
-  MeetingPrefs,
-  MeetingSessionMode,
-} from "@clone-perssua/shared-types";
+import { FolderKanban, Users, Settings2, ShieldCheck, Save } from "lucide-react";
+import type { LlmSettingsPublic, MeetingPrefs } from "@clone-perssua/shared-types";
 import { ContextProfilesSettings } from "./ContextProfilesSettings";
 import { TeamMemoryPanel } from "./TeamMemoryPanel";
-
-const C = {
-  border: "#2e2e2e",
-  text: "#e5e5e5",
-  textMuted: "#888",
-  success: "#22c55e",
-};
+import { MeetingModes, MeetingProjects } from "./MeetingProjects";
 
 interface MeetingSettingsProps {
   inputStyle: React.CSSProperties;
   primaryBtn: React.CSSProperties;
   secondaryBtn: React.CSSProperties;
+  purge: () => Promise<void>;
+  prepareMeeting?: (id: string) => void;
+  purgeStatus: string;
 }
 
-export function MeetingSettings({
-  inputStyle,
-  primaryBtn,
-  secondaryBtn,
-}: MeetingSettingsProps): JSX.Element {
-  const [llm, setLlm] = useState<LlmSettingsPublic | null>(null);
-  const [meetingPrefs, setMeetingPrefs] = useState<MeetingPrefs>({
-    defaultMode: "passive",
-    userAliases: [],
-    questionOnlyMode: false,
-  });
-  const [aliasesText, setAliasesText] = useState("");
-  const [status, setStatus] = useState("");
+const tabs = [
+  { label: "Projetos", Icon: FolderKanban },
+  { label: "Preferências", Icon: Settings2 },
+  { label: "Perfis", Icon: Users }
+];
 
-  async function load(): Promise<void> {
-    const [llmRes, settingsRes] = await Promise.all([
-      window.desktopApi.getLlmSettings(),
-      window.desktopApi.getSettings(),
-    ]);
-    setLlm(llmRes.llm);
-    const prefs = settingsRes.settings.meetingPrefs;
-    if (prefs) {
-      setMeetingPrefs(prefs);
-      setAliasesText((prefs.userAliases || []).join(", "));
-    }
-  }
+export function MeetingSettings({ purge, purgeStatus, prepareMeeting, ...styles }: MeetingSettingsProps) {
+  const [tab, setTab] = useState(0);
+  const [project, setProject] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [privacy, setPrivacy] = useState<LlmSettingsPublic["privacy"]>();
+  const [prefs, setPrefs] = useState<MeetingPrefs>({ defaultMode: "passive", userAliases: [], questionOnlyMode: false });
+  const [aliases, setAliases] = useState("");
+  const [days, setDays] = useState("");
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    void load();
+    void Promise.all([window.desktopApi.getLlmSettings(), window.desktopApi.getSettings()])
+      .then(([{ llm }, { settings }]) => {
+        setPrivacy(llm.privacy);
+        setDays(String(llm.privacy.retentionDays));
+        if (settings.meetingPrefs) {
+          setPrefs(settings.meetingPrefs);
+          setAliases(settings.meetingPrefs.userAliases.join(", "));
+        }
+      }).catch(e => setError(e.message));
   }, []);
 
-  async function save(): Promise<void> {
-    if (!llm) return;
-    const userAliases = aliasesText
-      .split(/[,;]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    await Promise.all([
-      window.desktopApi.saveLlmSettings({
-        privacy: llm.privacy,
-      }),
-      window.desktopApi.saveSettings({
-        meetingPrefs: {
-          ...meetingPrefs,
-          userAliases,
-        },
-      }),
-    ]);
-    setStatus("Configurações de reunião salvas.");
-    await load();
+  async function save() {
+    if (!privacy) return;
+    setError("");
+    setStatus("");
+    try {
+      await window.desktopApi.saveSettings({ meetingPrefs: {
+        ...prefs, userAliases: aliases.split(/[,;]+/).map(s => s.trim()).filter(Boolean)
+      } });
+      await window.desktopApi.saveLlmSettings({ privacy: { ...privacy, retentionDays: Number(days) } });
+      setStatus("Preferências salvas");
+    } catch (e) { setError(e instanceof Error ? e.message : "Falha ao salvar."); }
   }
 
-  if (!llm) {
-    return <p style={{ color: C.textMuted, fontSize: 12 }}>Carregando…</p>;
-  }
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <p style={{ color: C.textMuted, fontSize: 12, margin: 0, lineHeight: 1.5 }}>
-        Preferências do modo reunião e privacidade. O provedor LLM (resumo, classificador e tradução)
-        segue a <strong>prioridade global</strong> em Configurações → IA e modelos.
-      </p>
-
-      <div
-        style={{
-          border: `1px solid ${C.border}`,
-          borderRadius: 8,
-          padding: 12,
-          color: C.textMuted,
-          fontSize: 11,
-          lineHeight: 1.45,
-        }}
-      >
-        Resumo de reunião, modo ativo e tradução ao vivo usam a mesma lista de prioridade de
-        provedores. Se o primeiro falhar e o fallback estiver ativo, o app tenta o próximo.
-      </div>
-
-      <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-        <span style={{ color: C.text, fontSize: 13, fontWeight: 600 }}>Modo reunião ativo (padrão)</span>
-        <select
-          value={meetingPrefs.defaultMode}
-          onChange={(e) =>
-            setMeetingPrefs({
-              ...meetingPrefs,
-              defaultMode: e.target.value as MeetingSessionMode,
-            })
-          }
-          style={inputStyle}
-        >
-          <option value="passive">Observador</option>
-          <option value="active">Ativo (alertas)</option>
-        </select>
-        <label style={{ color: C.textMuted, fontSize: 11 }}>Apelidos padrão (vírgula)</label>
-        <input
-          type="text"
-          value={aliasesText}
-          onChange={(e) => setAliasesText(e.target.value)}
-          style={inputStyle}
-          placeholder="Seu nome e apelidos na reunião"
-        />
-        <label style={{ fontSize: 12, color: C.text, display: "flex", gap: 8 }}>
-          <input
-            type="checkbox"
-            checked={meetingPrefs.questionOnlyMode}
-            onChange={(e) =>
-              setMeetingPrefs({ ...meetingPrefs, questionOnlyMode: e.target.checked })
-            }
-          />
-          Preferir só heurística (sem classificador LLM)
-        </label>
-      </div>
-
-      <label style={{ fontSize: 13, color: C.text, display: "flex", gap: 10, alignItems: "flex-start" }}>
-        <input
-          type="checkbox"
-          checked={llm.privacy.allowCloudProcessingForMeetings}
-          onChange={(e) =>
-            setLlm({
-              ...llm,
-              privacy: {
-                ...llm.privacy,
-                allowCloudProcessingForMeetings: e.target.checked,
-              },
-            })
-          }
-          style={{ marginTop: 3, accentColor: "#6366f1" }}
-        />
-        <span>
-          <strong>Processamento na nuvem em reuniões</strong>
-          <br />
-          <span style={{ color: C.textMuted, fontSize: 12 }}>
-            Quando ativo, resumos e análises de reunião podem usar provedores cloud configurados.
-          </span>
-        </span>
-      </label>
-
-      <label style={{ fontSize: 12, color: C.textMuted }}>
-        Retenção de dados (dias): {llm.privacy.retentionDays}
-      </label>
-      <input
-        type="number"
-        min={1}
-        max={90}
-        value={llm.privacy.retentionDays}
-        onChange={(e) =>
-          setLlm({
-            ...llm,
-            privacy: {
-              ...llm.privacy,
-              retentionDays: Math.min(90, Math.max(1, Number(e.target.value) || 7)),
-            },
-          })
-        }
-        style={inputStyle}
-      />
-
-      <button type="button" style={primaryBtn} onClick={() => void save()}>
-        Salvar configurações de reunião
-      </button>
-      {status && <span style={{ color: C.success, fontSize: 12 }}>{status}</span>}
-
-      <ContextProfilesSettings
-        inputStyle={inputStyle}
-        primaryBtn={primaryBtn}
-        secondaryBtn={secondaryBtn}
-      />
-
-      <TeamMemoryPanel inputStyle={inputStyle} secondaryBtn={secondaryBtn} />
+  return <div className="meet-ui meet-stack meet-settings">
+    <div className="meeting-modes">
+      {tabs.map(({ label, Icon }, i) => <button type="button" key={label} aria-pressed={tab === i}
+        disabled={editing && tab !== i} onClick={() => setTab(i)}><Icon size={16}/>{label}</button>)}
     </div>
-  );
+    {error && <p role="alert">{error}</p>}
+    {tab === 0 && <>
+      {!editing && <strong>Projeto e contexto</strong>}
+      <MeetingProjects value={project} onChange={setProject} onEditing={setEditing} preview/>
+      {!editing && <>
+        <div className="meet-row meet-wrap"><strong>Atas e insights</strong>
+          {prepareMeeting && <button type="button" className="meet-primary meet-end" onClick={() => prepareMeeting(project)}>
+            Nova reunião</button>}
+        </div>
+        <TeamMemoryPanel key={project} projectId={project}/>
+      </>}
+    </>}
+    {tab === 1 && privacy && <div className="meet-stack" onChange={() => setStatus("")}>
+      <strong>Modo padrão</strong>
+      <MeetingModes value={prefs.defaultMode} onChange={defaultMode => { setStatus(""); setPrefs({ ...prefs, defaultMode }); }}/>
+      <label>Seus apelidos<input value={aliases} onChange={e => setAliases(e.target.value)} placeholder="Ex. João, Jota"/></label>
+      <label className="meet-check"><input type="checkbox" checked={prefs.questionOnlyMode}
+        onChange={e => setPrefs({ ...prefs, questionOnlyMode: e.target.checked })}/>Detectar perguntas somente por regras locais</label>
+      <div className="meet-section meet-stack">
+        <strong className="meet-row"><ShieldCheck size={16}/>Privacidade</strong>
+        <label className="meet-check"><input type="checkbox" checked={privacy.allowCloudProcessingForMeetings}
+          onChange={e => setPrivacy({ ...privacy, allowCloudProcessingForMeetings: e.target.checked })}/>
+          Permitir processamento na nuvem em reuniões e no Live</label>
+        <details>
+          <summary>Retenção de arquivos temporários</summary>
+          <div className="meet-row meet-wrap">
+            <label>Dias de retenção<input type="number" min={1} max={90} value={days} onChange={e => setDays(e.target.value)}/></label>
+            <button type="button" onClick={purge}>Limpar arquivos vencidos</button>
+          </div>
+          <p>As atas ficam no histórico até você excluí-las.</p>
+          {purgeStatus && <p role="status">{purgeStatus}</p>}
+        </details>
+      </div>
+      <div className="meet-row"><button className="meet-primary" disabled={!Number.isInteger(+days) || +days < 1 || +days > 90} onClick={save}>
+        <Save size={15}/>Salvar preferências</button><span role="status">{status}</span></div>
+    </div>}
+    {tab === 2 && <ContextProfilesSettings {...styles}/>}
+  </div>;
 }

@@ -1,767 +1,290 @@
+import { OutputNotice } from "./OutputNotice";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type {
-  ContextProfilesListResponse,
-  MeetingActiveAlertEvent,
-  MeetingSessionCompletedEvent,
-  MeetingSessionStatusEvent,
-  TokenBudgetLevel,
-  UserProfile,
-} from "@clone-perssua/shared-types";
+import { Bookmark, Copy, Sparkles, X } from "lucide-react";
+import type { MeetingActiveAlertEvent, MeetingSessionStatusEvent, UserProfile } from "@clone-perssua/shared-types";
 import { MeetingWizard, type MeetingWizardValues } from "./MeetingWizard";
+import { MinutesActions } from "./TeamMemoryPanel";
 import { AudioCaptureHud, useMicrophoneLevel } from "./AudioCaptureHud";
-import {
-  startChunkedCapture,
-  startDualChunkedCapture,
-  type CaptureSource,
-  type ChunkedCaptureController,
-  type DualCaptureController,
-} from "../lib/systemAudioCapture";
+import { startChunkedCapture, startDualChunkedCapture, type CaptureSource,
+  type MeetingCaptureController, type DualCaptureController } from "../lib/systemAudioCapture";
 
-const C = {
-  surface: "#1a1a1a",
-  surface2: "#242424",
-  border: "#2e2e2e",
-  accent: "#6366f1",
-  text: "#e5e5e5",
-  textMuted: "#888",
-  error: "#ef4444",
-  record: "#ef4444",
-  warn: "#f59e0b",
+const api = window.desktopApi;
+const message = (e: unknown) => e instanceof Error ? e.message : String(e);
+const initialValues: MeetingWizardValues = {
+  templateId: "", profileId: "", projectId: "", objective: "", customPrompt: "",
+  sessionMode: "passive", aliasesText: "", questionOnlyMode: false, useCloud: false,
 };
 
-function formatElapsed(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
-
-function exportSummaryMarkdown(summary: string, sessionId: string): void {
-  const blob = new Blob([summary], { type: "text/markdown;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `reuniao-${sessionId.slice(0, 8)}-${new Date().toISOString().slice(0, 10)}.md`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-interface MeetingModePanelProps {
-  stealthEnabled: boolean;
-  expanded?: boolean;
-}
-
-const defaultWizardValues = (): MeetingWizardValues => ({
-  templateId: "",
-  profileId: "",
-  objective: "",
-  customPrompt: "",
-  sessionMode: "passive",
-  aliasesText: "",
-  questionOnlyMode: false,
-  useCloud: true,
-  consent: false,
-  consentTextVersion: "",
-});
-
-export function MeetingModePanel({
-  stealthEnabled,
-  expanded = false,
-}: MeetingModePanelProps): JSX.Element {
+export function MeetingModePanel({ stealthEnabled, onBusy, projectId, onProjectChange }: {
+  projectId: string; onProjectChange: (id: string) => void;
+  stealthEnabled: boolean; onBusy: (busy: boolean) => void;
+}) {
+  const [projectName, setProjectName] = useState("");
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
-  const [wizard, setWizard] = useState<MeetingWizardValues>(defaultWizardValues);
-
-  const [meetingSessionId, setMeetingSessionId] = useState<string | null>(null);
-  const [status, setStatus] = useState<string>("idle");
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [estimatedTokens, setEstimatedTokens] = useState(0);
-  const [tokenBudgetLevel, setTokenBudgetLevel] = useState<TokenBudgetLevel>("ok");
-  const [bookmarkCount, setBookmarkCount] = useState(0);
-  const [transcriptPreview, setTranscriptPreview] = useState("");
-  const [summary, setSummary] = useState("");
-  const [midSummary, setMidSummary] = useState("");
-  const [midSummaryLoading, setMidSummaryLoading] = useState(false);
+  const [wizard, setWizard] = useState({ ...initialValues, projectId });
+  const [cloudAllowed, setCloudAllowed] = useState(false);
+  const [captureMode, setCaptureMode] = useState("microphone");
+  const [deviceId, setDeviceId] = useState("");
+  const [phase, setPhase] = useState<"setup" | "starting" | "recording" | "closing" | "done">("setup");
+  const [status, setStatus] = useState<MeetingSessionStatusEvent>();
   const [error, setError] = useState("");
-  const [captureMode, setCaptureMode] = useState<string>("microphone");
-  const [preflightStatus, setPreflightStatus] = useState("");
-  const [activeAlerts, setActiveAlerts] = useState<MeetingActiveAlertEvent[]>([]);
-  const [pendingStealthAlerts, setPendingStealthAlerts] = useState(0);
-
-  const captureRef = useRef<ChunkedCaptureController | DualCaptureController | null>(null);
-  const activeSessionIdRef = useRef<string | null>(null);
-  const [micStream, setMicStream] = useState<MediaStream | null>(null);
-  const [systemStream, setSystemStream] = useState<MediaStream | null>(null);
-
-  const isLive = Boolean(meetingSessionId) && (status === "recording" || status === "processing");
-  const micLevel = useMicrophoneLevel(micStream, isLive, {
-    mode: "microphone",
-    label: "Microfone (você)",
-  });
-  const systemLevel = useMicrophoneLevel(systemStream, isLive, {
-    mode: "system_loopback",
-    label: "Saída do sistema (reunião)",
-  });
-
-  const patchWizard = useCallback((patch: Partial<MeetingWizardValues>) => {
-    setWizard((prev) => ({ ...prev, ...patch }));
-  }, []);
-
-  const loadProfiles = useCallback(async () => {
-    const r: ContextProfilesListResponse = await window.desktopApi.listContextProfiles();
-    setProfiles(r.profiles);
-    if (r.profiles.length) {
-      setWizard((prev) => (prev.profileId ? prev : { ...prev, profileId: r.profiles[0].id }));
-    }
-  }, []);
+  const [transcript, setTranscript] = useState("");
+  const [summary, setSummary] = useState("");
+  const [partial, setPartial] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [question, setQuestion] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  const [showAlerts, setShowAlerts] = useState(false);
+  const [alerts, setAlerts] = useState<MeetingActiveAlertEvent[]>([]);
+  const [mic, setMic] = useState<MediaStream | null>(null);
+  const [system, setSystem] = useState<MediaStream | null>(null);
+  const capture = useRef<MeetingCaptureController | DualCaptureController>();
+  const current = useRef("");
+  const closing = useRef(false);
+  const recording = phase === "recording";
+  const micLevel = useMicrophoneLevel(mic, recording, { mode: "microphone", label: "Você" });
+  const systemLevel = useMicrophoneLevel(system, recording, { mode: "system_loopback", label: "Reunião" });
 
   useEffect(() => {
-    void loadProfiles();
-    void window.desktopApi.getLlmSettings().then((r) => {
-      patchWizard({ useCloud: r.llm.privacy.allowCloudProcessingForMeetings });
-    });
-    void window.desktopApi.getSettings().then((r) => {
-      setCaptureMode(r.settings.audioCapture?.mode || "microphone");
-      const prefs = r.settings.meetingPrefs;
-      if (prefs) {
-        patchWizard({
-          sessionMode: prefs.defaultMode || "passive",
-          aliasesText: (prefs.userAliases || []).join(", "),
-          questionOnlyMode: Boolean(prefs.questionOnlyMode),
-        });
-      }
-    });
-  }, [loadProfiles, patchWizard]);
+    void Promise.all([api.listContextProfiles(), api.getSettings(), api.getLlmSettings(), api.getFeatureFlags()])
+      .then(([list, { settings }, { llm }, flags]) => {
+        const prefs = settings.meetingPrefs;
+        const cloud = llm.privacy.allowCloudProcessingForMeetings && !flags.effective?.forceLocalOnly;
+        setProfiles(list.profiles);
+        setCloudAllowed(cloud);
+        setDeviceId(settings.selectedAudioInputDeviceId || "");
+        setCaptureMode(settings.audioCapture?.mode || "microphone");
+        setWizard(prev => ({ ...prev, useCloud: cloud, profileId: list.profiles[0]?.id || "",
+          sessionMode: prefs?.defaultMode || "passive", aliasesText: prefs?.userAliases?.join(", ") || "",
+          questionOnlyMode: !!prefs?.questionOnlyMode }));
+      }).catch(e => setError(message(e)));
+  }, []);
+
+  const finish = useCallback(async () => {
+    if (!current.current || closing.current) return;
+    closing.current = true;
+    setPhase("closing");
+    try {
+      await capture.current?.finish().catch(e => setError("Falha no último trecho. " + message(e)));
+      if (current.current) await api.stopMeetingSession({ sessionId: current.current });
+    } catch (e) {
+      setError("Falha ao finalizar. " + message(e));
+      setPhase("done");
+      onBusy(false);
+    }
+  }, [onBusy]);
 
   useEffect(() => {
-    const unsubStatus = window.desktopApi.onMeetingSessionStatus((p: MeetingSessionStatusEvent) => {
-      if (meetingSessionId && p.sessionId !== meetingSessionId) return;
-      setStatus(p.status);
-      setElapsedSeconds(p.elapsedSeconds);
-      setEstimatedTokens(p.estimatedCloudTokens);
-      if (p.tokenBudgetLevel) setTokenBudgetLevel(p.tokenBudgetLevel);
-      if (p.bookmarkCount !== undefined) setBookmarkCount(p.bookmarkCount);
-    });
-    const unsubDone = window.desktopApi.onMeetingSessionCompleted((p: MeetingSessionCompletedEvent) => {
-      if (meetingSessionId && p.sessionId !== meetingSessionId) return;
-      setSummary(p.summaryMarkdown);
-      setStatus("completed");
-      stopMicCapture();
-    });
-    const unsubTx = window.desktopApi.onMeetingTranscriptDelta((p) => {
-      if (meetingSessionId && p.sessionId !== meetingSessionId) return;
-      setTranscriptPreview(p.fullText.slice(-400));
-    });
-    const unsubMid = window.desktopApi.onMeetingMidSummary((p) => {
-      if (meetingSessionId && p.sessionId !== meetingSessionId) return;
-      setMidSummary(p.summaryMarkdown);
-      setMidSummaryLoading(false);
-    });
-    const unsubAlert = window.desktopApi.onMeetingActiveAlert((p: MeetingActiveAlertEvent) => {
-      if (meetingSessionId && p.sessionId !== meetingSessionId) return;
-      const muted = p.stealthMuted || stealthEnabled;
-      if (muted) {
-        setPendingStealthAlerts((n) => n + 1);
-      }
-      setActiveAlerts((prev) => [p, ...prev].slice(0, 12));
-    });
-    const unsubThreshold = window.desktopApi.onTokenUsageThreshold((p) => {
-      if (meetingSessionId && p.sessionId !== meetingSessionId) return;
-      setTokenBudgetLevel(p.level);
-      setError(
-        p.level === "hard"
-          ? "Orçamento de tokens atingido — nuvem bloqueada para esta sessão."
-          : "Aviso: orçamento de tokens próximo do limite."
-      );
-    });
-    return () => {
-      unsubStatus();
-      unsubDone();
-      unsubTx();
-      unsubMid();
-      unsubAlert();
-      unsubThreshold();
-    };
-  }, [meetingSessionId, stealthEnabled]);
-
-  function stopMicCapture(): void {
-    captureRef.current?.stop();
-    captureRef.current = null;
-    setMicStream(null);
-    setSystemStream(null);
-  }
-
-  function parseAliases(): string[] {
-    return wizard.aliasesText
-      .split(/[,;]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-  }
-
-  async function persistMeetingPrefs(): Promise<void> {
-    await window.desktopApi.saveSettings({
-      meetingPrefs: {
-        defaultMode: wizard.sessionMode,
-        userAliases: parseAliases(),
-        questionOnlyMode: wizard.questionOnlyMode,
-      },
-    });
-  }
-
-  async function transcribeChunk(base64: string, source: CaptureSource): Promise<void> {
-    const sid = activeSessionIdRef.current;
-    if (!sid) return;
-    try {
-      const r = await window.desktopApi.transcribeAudioChunk({
-        sessionId: sid,
-        chunkBase64: base64,
-        language: "pt",
-      });
-      if (r.text?.trim()) {
-        const speaker = source === "microphone" ? "Você" : "Reunião";
-        await window.desktopApi.appendMeetingTranscript({
-          sessionId: sid,
-          text: `[${speaker}] ${r.text.trim()}\n`,
-        });
-      }
-    } catch {
-      // STT failures are non-fatal during meeting
+    function release() {
+      capture.current?.stop();
+      capture.current = undefined;
+      setMic(null);
+      setSystem(null);
+      onBusy(false);
     }
-  }
+    const unsubscribe = [
+      api.onMeetingSessionStatus(s => {
+        if (s.sessionId !== current.current) return;
+        setStatus(s);
+        if (s.status === "processing") {
+          capture.current?.stop();
+          setPhase("closing");
+        }
+        if (s.status === "cancelled") {
+          release();
+          current.current = "";
+          setPhase("setup");
+        }
+      }),
+      api.onMeetingSessionCompleted(s => {
+        if (s.sessionId !== current.current) return;
+        release();
+        setSummary(s.summaryMarkdown);
+        setPhase("done");
+      }),
+      api.onMeetingTranscriptDelta(s => {
+        if (s.sessionId === current.current) setTranscript(s.fullText);
+      }),
+      api.onMeetingMidSummary(s => {
+        if (s.sessionId === current.current) setPartial(s.summaryMarkdown);
+      }),
+      api.onMeetingActiveAlert(s => {
+        if (s.sessionId !== current.current) return;
+        if (s.source === "manual") setShowAlerts(true);
+        setAlerts(prev => [s, ...prev].slice(0, 12));
+        body.current?.scrollTo(0, 0);
+      }),
+      api.onMeetingStopRequested(id => {
+        if (id === current.current) void finish();
+      }),
+    ];
+    return () => unsubscribe.forEach(fn => fn());
+  }, [onBusy, finish]);
 
-  async function handleCapturedChunk(chunkBase64: string, source: CaptureSource): Promise<void> {
-    const sid = activeSessionIdRef.current;
-    if (sid) {
-      void window.desktopApi.saveMeetingAudioChunk({
-        sessionId: sid,
-        chunkBase64,
-        extension: "webm",
-        kind: "meeting",
-      });
-    }
-    await transcribeChunk(chunkBase64, source);
-  }
-
-  async function startCaptureChunks(mode: string): Promise<void> {
-    // Fora do modo só-microfone captura as duas pontas: você (mic) e a reunião (saída do sistema).
-    if (mode === "microphone") {
-      const controller = await startChunkedCapture({
-        mode,
-        timesliceMs: 8000,
-        onChunk: (chunkBase64) => handleCapturedChunk(chunkBase64, "microphone"),
-      });
-      captureRef.current = controller;
-      setMicStream(controller.stream);
-      return;
-    }
-
-    const dual = await startDualChunkedCapture({
-      timesliceMs: 8000,
-      onChunk: handleCapturedChunk,
-    });
-    captureRef.current = dual;
-    setMicStream(dual.micStream);
-    setSystemStream(dual.systemStream);
-    if (dual.micError) {
-      setPreflightStatus(`Gravando só a saída do sistema — microfone indisponível: ${dual.micError}`);
-    } else if (dual.systemError) {
-      setPreflightStatus(`Gravando só o microfone — saída do sistema indisponível: ${dual.systemError}`);
-    }
-  }
-
-  async function runAudioPreflight(modeOverride?: string): Promise<boolean> {
-    setPreflightStatus("");
-    const mode = modeOverride || captureMode;
-    setPreflightStatus(
-      mode === "microphone" ? "Abrindo microfone…" : "Abrindo captura da saída do sistema…"
-    );
-    return true;
-  }
-
-  async function handleStart(): Promise<void> {
+  async function start(version: string) {
+    if (phase !== "setup") return;
+    current.current = "";
+    setPhase("starting");
+    onBusy(true);
+    closing.current = false;
     setError("");
-    setActiveAlerts([]);
-    setPendingStealthAlerts(0);
-    setMidSummary("");
-    const isInterview = wizard.templateId === "interview";
-    if (!wizard.consent) {
-      setError("Confirme o aviso legal antes de gravar.");
-      return;
-    }
-    if (!wizard.profileId) {
-      setError("Selecione um perfil.");
-      return;
-    }
-    if (
-      !isInterview &&
-      (wizard.sessionMode === "active" || wizard.sessionMode === "hybrid") &&
-      !parseAliases().length &&
-      !profiles.find((p) => p.id === wizard.profileId)?.name
-    ) {
-      setError("Modo ativo/híbrido: informe apelidos ou use um perfil com nome.");
-      return;
-    }
-
-    let effectiveCaptureMode = captureMode;
-    if (isInterview && captureMode === "microphone") {
-      try {
-        await window.desktopApi.saveAudioCapture({ mode: "system_loopback", deviceId: "" });
-        effectiveCaptureMode = "system_loopback";
-        setCaptureMode("system_loopback");
-        setPreflightStatus("Captura ajustada para saída do sistema (entrevista).");
-      } catch {
-        setError("Não foi possível ativar captura de saída do sistema para entrevista.");
-        return;
-      }
-    }
-
-    if (!(await runAudioPreflight(effectiveCaptureMode))) {
-      return;
-    }
+    setSummary("");
+    setPartial("");
+    setAlerts([]);
+    setShowAlerts(false);
+    setQuestion("");
+    setWriting(false);
+    setAsking(false);
+    setTranscript("");
+    setStatus(undefined);
     try {
-      await persistMeetingPrefs();
-      const started = await window.desktopApi.startMeetingSession({
-        profileId: wizard.profileId,
-        objective: wizard.objective,
-        customPrompt: wizard.customPrompt || undefined,
-        useCloud: wizard.useCloud,
-        mode: isInterview ? "active" : wizard.sessionMode,
-        userAliases: parseAliases(),
-        questionOnlyMode:
-          isInterview || wizard.sessionMode === "active" || wizard.sessionMode === "hybrid"
-            ? wizard.questionOnlyMode
-            : undefined,
-        templateId: wizard.templateId || undefined,
-        consentAccepted: true,
-        consentTextVersion: wizard.consentTextVersion || undefined,
+      const { sessionId, projectName } = await api.startMeetingSession({
+        projectId: wizard.projectId || undefined, profileId: wizard.profileId,
+        objective: wizard.objective.trim(), customPrompt: wizard.customPrompt.trim() || undefined,
+        mode: wizard.sessionMode, useCloud: wizard.useCloud,
+        userAliases: wizard.aliasesText.split(/[,;]+/).map(s => s.trim()).filter(Boolean),
+        questionOnlyMode: wizard.questionOnlyMode, templateId: wizard.templateId || undefined,
+        consentAccepted: true, consentTextVersion: version,
       });
-      activeSessionIdRef.current = started.sessionId;
-      setMeetingSessionId(started.sessionId);
-      setStatus("recording");
-      setSummary("");
-      setTranscriptPreview("");
-      setElapsedSeconds(0);
-      setBookmarkCount(0);
-      setTokenBudgetLevel("ok");
-      await startCaptureChunks(effectiveCaptureMode);
+      current.current = sessionId;
+      setProjectName(projectName || "Sem projeto");
+      const onChunk = async (chunkBase64: string, source: CaptureSource) => {
+        try {
+          await api.processMeetingAudio({ sessionId, source, chunkBase64 });
+        } catch (e) {
+          if (current.current === sessionId) setError("Falha na transcrição. " + message(e));
+        }
+      };
+      const timesliceMs = wizard.sessionMode === "passive" ? 8000 : 4000;
+      const controller = captureMode === "microphone" && wizard.templateId !== "interview"
+        ? await startChunkedCapture({ mode: "microphone", deviceId, timesliceMs, onChunk: chunk => onChunk(chunk, "microphone") })
+        : await startDualChunkedCapture({ deviceId, timesliceMs, onChunk });
+      if (current.current !== sessionId || closing.current) { controller.stop(); return; }
+      capture.current = controller;
+      if ("micStream" in controller) {
+        if (controller.micStream && controller.systemStream) {
+          controller.micStream.getAudioTracks()[0].onended = () => {
+            if (current.current !== sessionId || closing.current) return;
+            setMic(null);
+            setError("Microfone desconectado. A reunião continua com o áudio do computador.");
+          };
+        }
+        setMic(controller.micStream);
+        setSystem(controller.systemStream);
+        if (controller.micError) setError("Somente computador. " + controller.micError);
+        if (controller.systemError) setError("Somente microfone. " + controller.systemError);
+      } else setMic(controller.stream);
+      setPhase("recording");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao iniciar");
+      if (current.current) await api.cancelMeetingSession({ sessionId: current.current }).catch(() => {});
+      current.current = "";
+      onBusy(false);
+      setPhase("setup");
+      setError(message(e));
     }
   }
 
-  async function handleStop(): Promise<void> {
-    stopMicCapture();
-    if (!meetingSessionId) return;
-    setStatus("processing");
+  async function sendQuestion() {
+    const sessionId = current.current;
+    if (!question.trim() || asking) return;
+    setAsking(true);
     try {
-      await window.desktopApi.stopMeetingSession({ sessionId: meetingSessionId });
+      await api.askMeetingQuestion({ sessionId, question: question.trim() });
+      if (current.current === sessionId) {
+        setWriting(false);
+        setQuestion("");
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao encerrar");
-      setStatus("failed");
+      if (current.current === sessionId) setError(message(e));
+    } finally {
+      if (current.current === sessionId) setAsking(false);
     }
   }
 
-  async function handleCancel(): Promise<void> {
-    if (!meetingSessionId) return;
-    const ok = globalThis.confirm(
-      "Cancelar reunião? Nenhum resumo será gerado e tokens de LLM não serão consumidos."
-    );
-    if (!ok) return;
-    stopMicCapture();
+  async function midSummary() {
+    setGenerating(true);
     try {
-      await window.desktopApi.cancelMeetingSession({ sessionId: meetingSessionId });
-      activeSessionIdRef.current = null;
-      setMeetingSessionId(null);
-      setStatus("cancelled");
-      setSummary("");
-      setMidSummary("");
-      setTranscriptPreview("");
-      setActiveAlerts([]);
-      setPendingStealthAlerts(0);
-      setWizard(defaultWizardValues());
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao cancelar");
-    }
+      const result = await api.requestMeetingMidSummary({ sessionId: current.current });
+      if (result.sessionId === current.current) setPartial(result.summaryMarkdown);
+    } catch (e) { setError(message(e)); }
+    finally { setGenerating(false); }
   }
 
-  async function handleMidSummary(): Promise<void> {
-    if (!meetingSessionId) return;
-    setMidSummaryLoading(true);
-    setError("");
-    try {
-      const r = await window.desktopApi.requestMeetingMidSummary({ sessionId: meetingSessionId });
-      setMidSummary(r.summaryMarkdown);
-    } catch (e) {
-      setMidSummaryLoading(false);
-      setError(e instanceof Error ? e.message : "Falha no resumo parcial");
-    }
-  }
-
-  async function handleBookmark(): Promise<void> {
-    if (!meetingSessionId) return;
-    await window.desktopApi.addMeetingBookmark({ sessionId: meetingSessionId });
-  }
-
-  const isRecording = status === "recording";
-  const isInterview = wizard.templateId === "interview";
-  const sessionMode = isInterview ? "active" : wizard.sessionMode;
-  const showAlertPanel =
-    (sessionMode === "active" || sessionMode === "hybrid") &&
-    (activeAlerts.length > 0 || pendingStealthAlerts > 0 || (isInterview && isRecording));
-
-  async function handleDismissAlert(questionText: string): Promise<void> {
-    if (!meetingSessionId) return;
-    await window.desktopApi.dismissMeetingActiveAlert({
-      sessionId: meetingSessionId,
-      questionText,
-    });
-    setActiveAlerts((prev) => prev.filter((a) => a.questionText !== questionText));
-  }
-
-  return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: expanded ? 16 : 12,
-        padding: meetingSessionId ? "8px 0" : 0,
-        flex: 1,
-        minHeight: 0,
-      }}
-    >
-      {isRecording && !stealthEnabled && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            padding: "10px 14px",
-            background: "#2a1515",
-            border: `1px solid ${C.record}`,
-            borderRadius: 8,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span
-              style={{
-                width: 10,
-                height: 10,
-                borderRadius: "50%",
-                background: C.record,
-              }}
-            />
-            <span style={{ color: C.record, fontWeight: 700, fontSize: 13 }}>
-              GRAVANDO
-              {isInterview
-                ? " · ENTREVISTA"
-                : sessionMode === "active"
-                  ? " · ATIVO"
-                  : sessionMode === "hybrid"
-                    ? " · HÍBRIDO"
-                    : ""}
-            </span>
-            <span style={{ color: C.text, fontSize: 13 }}>{formatElapsed(elapsedSeconds)}</span>
-          </div>
-          <span style={{ color: C.textMuted, fontSize: 11 }}>
-            {wizard.useCloud ? `~${Math.round(estimatedTokens / 1000)}k tokens` : "Local"}
-            {bookmarkCount > 0 ? ` · ${bookmarkCount} marca(s)` : ""}
-          </span>
+  const seconds = status?.elapsedSeconds || 0;
+  return <div className="meet-ui meeting-panel">
+    {(error || status?.aiWarning) && <p role="alert">{error || status?.aiWarning}</p>}
+    {phase === "setup" || phase === "starting" ?
+      <MeetingWizard profiles={profiles} values={wizard} cloudAllowed={cloudAllowed} starting={phase === "starting"}
+        onChange={patch => {
+          if (patch.projectId !== undefined && patch.projectId !== wizard.projectId) {
+            onProjectChange(patch.projectId);
+            setWizard(prev => ({ ...prev, ...patch, objective: "", customPrompt: "" }));
+          } else setWizard(prev => ({ ...prev, ...patch }));
+        }} captureMode={captureMode} onStart={start} />
+      : phase === "done" ? <>
+        <div className="meet-row meet-wrap">
+          <strong>{summary ? "Ata e insights" : "Reunião"}</strong>
+          {summary && <MinutesActions text={summary} id={current.current}/>}
+          <button className="meet-primary meet-end" onClick={() => {
+            current.current = "";
+            setError("");
+            setStatus(undefined);
+            setWizard(prev => ({ ...prev, customPrompt: "", objective: "" }));
+            setPhase("setup");
+          }}>Nova reunião</button>
         </div>
-      )}
-
-      {tokenBudgetLevel !== "ok" && isRecording && (
-        <p
-          style={{
-            color: tokenBudgetLevel === "hard" ? C.error : C.warn,
-            fontSize: 11,
-            margin: 0,
-          }}
-        >
-          {tokenBudgetLevel === "hard"
-            ? "Orçamento de tokens: limite rígido atingido."
-            : "Orçamento de tokens: próximo do aviso."}
-        </p>
-      )}
-
-      {stealthEnabled && isRecording && (
-        <p style={{ color: C.textMuted, fontSize: 11, margin: 0 }}>
-          Stealth: gravação em background
-          {(sessionMode === "active" || sessionMode === "hybrid") && pendingStealthAlerts > 0
-            ? ` · ${pendingStealthAlerts} alerta(s) na fila`
-            : ""}
-          .
-        </p>
-      )}
-
-      {!stealthEnabled && showAlertPanel && (
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: isInterview ? 12 : 8,
-            padding: isInterview ? 14 : 10,
-            background: isInterview ? "#141820" : "#1f1a12",
-            border: `1px solid ${isInterview ? C.accent : C.warn}`,
-            borderRadius: 8,
-            flex: isInterview ? 1 : undefined,
-            minHeight: isInterview ? (expanded ? 360 : 220) : undefined,
-            maxHeight: isInterview && expanded ? "none" : undefined,
-            overflow: "auto",
-          }}
-        >
-          <span
-            style={{
-              color: isInterview ? C.accent : C.warn,
-              fontSize: isInterview ? 13 : 12,
-              fontWeight: 600,
-            }}
-          >
-            {isInterview ? "Sugestão de resposta" : "Perguntas detectadas"}
-            {pendingStealthAlerts > 0 ? ` (+${pendingStealthAlerts} em stealth)` : ""}
-          </span>
-          {activeAlerts.length === 0 && isInterview && (
-            <p style={{ color: C.textMuted, fontSize: 12, margin: 0 }}>
-              Ouvindo o entrevistador… a sugestão aparece aqui quando uma pergunta for detectada.
-            </p>
-          )}
-          {activeAlerts.slice(0, isInterview ? 2 : 3).map((a, idx) => (
-            <div
-              key={`${a.detectedAtIso}-${idx}`}
-              style={{
-                background: C.surface2,
-                border: `1px solid ${C.border}`,
-                borderRadius: 6,
-                padding: isInterview ? 12 : 8,
-                fontSize: isInterview ? 13 : 11,
-                flex: isInterview ? 1 : undefined,
-              }}
-            >
-              <p
-                style={{
-                  color: C.textMuted,
-                  margin: "0 0 8px",
-                  fontWeight: 600,
-                  fontSize: isInterview ? 12 : 11,
-                }}
-              >
-                {a.questionText}
-              </p>
-              <p
-                style={{
-                  color: C.text,
-                  margin: 0,
-                  whiteSpace: "pre-wrap",
-                  lineHeight: 1.45,
-                  fontSize: isInterview ? 14 : 11,
-                }}
-              >
-                {a.suggestedResponse}
-              </p>
-              <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  onClick={() => void navigator.clipboard.writeText(a.suggestedResponse)}
-                  style={{
-                    background: isInterview ? C.accent : "transparent",
-                    border: `1px solid ${isInterview ? C.accent : C.border}`,
-                    color: isInterview ? "#fff" : C.text,
-                    fontSize: 11,
-                    padding: "6px 10px",
-                    borderRadius: 4,
-                    cursor: "pointer",
-                  }}
-                >
-                  Copiar sugestão
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleDismissAlert(a.questionText)}
-                  style={{
-                    background: "transparent",
-                    border: `1px solid ${C.border}`,
-                    color: C.textMuted,
-                    fontSize: 11,
-                    padding: "6px 10px",
-                    borderRadius: 4,
-                    cursor: "pointer",
-                  }}
-                >
-                  Falso positivo
-                </button>
+        <div className="meet-body">
+          <strong>{projectName}</strong>
+          <div className="meet-text">{summary}</div>
+          {transcript && <details><summary>Transcrição</summary><div className="meet-text">{transcript}</div></details>}
+        </div>
+      </> : phase === "closing" ? <p role="status">Finalizando a transcrição e preparando a ata…</p> : <>
+        <div className="meet-row">
+          <strong style={{color:"#ff9d98"}}>● Gravando</strong>
+          {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2,"0")}
+          <span className="meet-project-name">{projectName}</span>
+          <span className="meet-end">{wizard.useCloud ? (status?.estimatedCloudTokens || 0) + " tokens" : "Local"}</span>
+          <button className="meet-primary" onClick={finish}>Encerrar e gerar ata</button>
+        </div>
+        {system && <OutputNotice/>}
+        <div className="meet-body meet-stack" ref={body}>
+          {status?.tokenBudgetLevel && status.tokenBudgetLevel !== "ok" && <p role="alert">Verifique o limite de tokens da reunião.</p>}
+          {stealthEnabled && alerts.length > 0 && <button className="meet-link" onClick={() => setShowAlerts(!showAlerts)}>
+            {showAlerts ? "Ocultar sugestões" : "Ver sugestões"} ({alerts.length})</button>}
+          {(!stealthEnabled || showAlerts) && alerts.map((a, index) => <article key={a.detectedAtIso} style={{ order: index ? 1 : 0 }} className="meet-entry">
+              <div className="meet-row"><Sparkles size={14}/><strong>{a.questionText}</strong>
+                <button className="meet-end" aria-label="Copiar sugestão" onClick={() => navigator.clipboard.writeText(a.suggestedResponse)}><Copy size={13}/></button>
+                <button aria-label="Dispensar sugestão" onClick={async () => {
+                  await api.dismissMeetingActiveAlert({ sessionId: a.sessionId, questionText: a.questionText });
+                  setAlerts(prev => prev.filter(alert => alert !== a));
+                }}><X size={13}/></button>
               </div>
-            </div>
-          ))}
+              <div className="meet-text">{a.suggestedResponse}</div>
+            </article>)}
+          <div className="meet-levels">
+            {mic && <AudioCaptureHud level={micLevel} compact/>}
+            {system && <AudioCaptureHud level={systemLevel} compact/>}
+          </div>
+          {partial && <div className="meet-entry"><strong>Resumo parcial</strong><div className="meet-text">{partial}</div></div>}
+          <div className="meet-text">{transcript.slice(-600) || "Aguardando fala…"}</div>
         </div>
-      )}
-
-      {!meetingSessionId && (
-        <MeetingWizard
-          profiles={profiles}
-          values={wizard}
-          onChange={patchWizard}
-          captureMode={captureMode}
-          preflightStatus={preflightStatus}
-          onStart={() => void handleStart()}
-        />
-      )}
-
-      {meetingSessionId && (
-        <>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {micStream && <AudioCaptureHud level={micLevel} compact />}
-            {systemStream && <AudioCaptureHud level={systemLevel} compact />}
-            {!micStream && !systemStream && (
-              <p style={{ color: C.warn, fontSize: 11, margin: 0 }}>
-                Nenhuma fonte de áudio ativa — verifique Configurações → Captura áudio.
-              </p>
-            )}
-          </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              disabled={status === "processing"}
-              onClick={() => void handleStop()}
-              style={{
-                background: C.accent,
-                border: "none",
-                color: "#fff",
-                padding: "8px 14px",
-                borderRadius: 6,
-                cursor: "pointer",
-              }}
-            >
-              {status === "processing" ? "Analisando…" : "Encerrar e analisar"}
-            </button>
-            <button
-              type="button"
-              disabled={status === "processing"}
-              onClick={() => void handleCancel()}
-              style={{
-                background: C.surface2,
-                border: `1px solid ${C.error}`,
-                color: C.error,
-                padding: "8px 14px",
-                borderRadius: 6,
-                cursor: "pointer",
-              }}
-            >
-              Cancelar
-            </button>
-            {isRecording && !isInterview && (
-              <>
-                <button
-                  type="button"
-                  disabled={midSummaryLoading}
-                  onClick={() => void handleMidSummary()}
-                  style={{
-                    background: C.surface2,
-                    border: `1px solid ${C.border}`,
-                    color: C.text,
-                    padding: "8px 14px",
-                    borderRadius: 6,
-                    cursor: "pointer",
-                  }}
-                >
-                  {midSummaryLoading ? "Gerando…" : "O que importa até agora?"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleBookmark()}
-                  style={{
-                    background: C.surface2,
-                    border: `1px solid ${C.border}`,
-                    color: C.text,
-                    padding: "8px 14px",
-                    borderRadius: 6,
-                    cursor: "pointer",
-                  }}
-                >
-                  Marcar momento
-                </button>
-              </>
-            )}
-          </div>
-
-          {midSummary && isRecording && !isInterview && (
-            <pre
-              style={{
-                background: C.surface,
-                border: `1px solid ${C.border}`,
-                padding: 10,
-                borderRadius: 8,
-                fontSize: 11,
-                color: C.text,
-                whiteSpace: "pre-wrap",
-                maxHeight: 140,
-                overflow: "auto",
-                margin: 0,
-              }}
-            >
-              {midSummary}
-            </pre>
-          )}
-        </>
-      )}
-
-      {transcriptPreview && isRecording && !isInterview && (
-        <p style={{ color: C.textMuted, fontSize: 11, margin: 0 }}>
-          Transcript: {transcriptPreview}
-        </p>
-      )}
-
-      {summary && meetingSessionId && (
-        <>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              onClick={() => void navigator.clipboard.writeText(summary)}
-              style={{
-                background: C.surface2,
-                border: `1px solid ${C.border}`,
-                color: C.text,
-                fontSize: 11,
-                padding: "6px 10px",
-                borderRadius: 4,
-                cursor: "pointer",
-              }}
-            >
-              Copiar resumo
-            </button>
-            <button
-              type="button"
-              onClick={() => exportSummaryMarkdown(summary, meetingSessionId)}
-              style={{
-                background: C.surface2,
-                border: `1px solid ${C.border}`,
-                color: C.text,
-                fontSize: 11,
-                padding: "6px 10px",
-                borderRadius: 4,
-                cursor: "pointer",
-              }}
-            >
-              Exportar .md
-            </button>
-          </div>
-          <pre
-            style={{
-              background: C.surface,
-              border: `1px solid ${C.border}`,
-              padding: expanded ? 16 : 12,
-              borderRadius: 8,
-              fontSize: expanded ? 13 : 11,
-              color: C.text,
-              whiteSpace: "pre-wrap",
-              maxHeight: expanded ? "none" : 180,
-              flex: expanded ? 1 : undefined,
-              overflow: "auto",
-            }}
-          >
-            {summary}
-          </pre>
-        </>
-      )}
-
-      {error && <p style={{ color: C.error, fontSize: 12 }}>{error}</p>}
-    </div>
-  );
+        {writing ? <form className="meet-row" onSubmit={e => { e.preventDefault(); void sendQuestion(); }}>
+          <input autoFocus aria-label="Pergunta à IA" placeholder="Pergunte sobre a reunião…" maxLength={2000}
+            value={question} disabled={asking} onChange={e => setQuestion(e.target.value)}/>
+          <button className="meet-primary" disabled={asking || !question.trim()}>{asking ? "Consultando…" : "Enviar"}</button>
+          <button type="button" aria-label="Fechar pergunta" onClick={() => setWriting(false)}><X size={14}/></button>
+        </form> : <div className="meet-row meet-wrap">
+          {wizard.sessionMode !== "passive" && <button onClick={() => setWriting(true)}><Sparkles size={13}/>Perguntar</button>}
+          <button disabled={generating} onClick={midSummary}>{generating ? "Gerando…" : "Resumo parcial"}</button>
+          <button onClick={() => api.addMeetingBookmark({ sessionId: current.current })}><Bookmark size={14}/>Marcar ({status?.bookmarkCount || 0})</button>
+          <button className="meet-end" onClick={() => {
+            if (confirm("Cancelar sem gerar a ata? Arquivos de áudio já salvos serão mantidos.")) {
+              void api.cancelMeetingSession({ sessionId: current.current }).catch(e => setError(message(e)));
+            }
+          }}>Cancelar</button>
+        </div>}
+      </>}
+  </div>;
 }

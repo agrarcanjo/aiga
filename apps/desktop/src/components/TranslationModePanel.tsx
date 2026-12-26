@@ -1,3 +1,4 @@
+import { OutputNotice } from "./OutputNotice";
 import { Copy, Download, PictureInPicture2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ConsentTextResponse, LiveSource, TranslationPrefs, TranslationSessionStatusResponse } from "@clone-perssua/shared-types";
@@ -109,12 +110,19 @@ export function TranslationModePanel(): JSX.Element {
       current.current = sessionId;
       const sources: LiveSource[] = options.liveCapture === "both" ? ["system_loopback", "microphone"] : [options.liveCapture];
       for (const source of sources) {
-        const capture = await startPcmStreamCapture({
-          mode: source,
-          deviceId: settings.selectedAudioInputDeviceId ?? undefined,
-          sampleRate: options.liveEngine === "whisper" ? 16000 : 24000,
-          onFrame: pcm => sendFrame(pcm, source, sessionId),
-        });
+        let capture: ChunkedCaptureController;
+        try {
+          capture = await startPcmStreamCapture({
+            mode: source,
+            deviceId: settings.selectedAudioInputDeviceId ?? undefined,
+            sampleRate: options.liveEngine === "whisper" ? 16000 : 24000,
+            onFrame: pcm => sendFrame(pcm, source, sessionId),
+          });
+        } catch (e) {
+          if (source !== "microphone" || !captures.current.length) throw e;
+          setError("Só o computador está ativo. Confira a aba Microfone.");
+          continue;
+        }
         if (current.current !== sessionId) {
           capture.stop();
           return;
@@ -122,6 +130,12 @@ export function TranslationModePanel(): JSX.Element {
         captures.current.push(capture);
         capture.stream.getAudioTracks()[0].onended = () => {
           if (current.current !== sessionId) return;
+          if (source === "microphone" && options.liveCapture === "both") {
+            capture.stop();
+            captures.current = captures.current.filter(c => c !== capture);
+            setError("Microfone desconectado. O áudio do computador continua ativo.");
+            return;
+          }
           setError(source === "microphone" ? "Microfone desconectado." : "Captura do sistema interrompida.");
           void stop();
         };
@@ -177,6 +191,7 @@ export function TranslationModePanel(): JSX.Element {
         {ended ? <button onClick={() => { clear(); setError(""); setPhase("setup"); }}>Novo Live</button> :
           <button disabled={phase !== "live"} onClick={stop}>Encerrar</button>}
       </header>
+      {phase === "live" && captures.current.some(c => c.mode === "system_loopback") && <OutputNotice/>}
       <LiveCaptions rows={rows} ended={ended} fontSize={prefs?.overlayFontSize ?? 14} />
       <footer>
         {phase === "live" && captures.current.map(({ mode }) => {

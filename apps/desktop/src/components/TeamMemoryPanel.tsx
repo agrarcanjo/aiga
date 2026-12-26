@@ -1,190 +1,76 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { Copy, Download, FileText, Pencil, Trash2 } from "lucide-react";
 import type { TeamMemoryItem } from "@clone-perssua/shared-types";
 
-const C = {
-  surface2: "#242424",
-  border: "#2e2e2e",
-  text: "#e5e5e5",
-  textMuted: "#888",
-  error: "#ef4444",
-  accent: "#6366f1",
-};
-
-interface TeamMemoryPanelProps {
-  inputStyle: React.CSSProperties;
-  secondaryBtn: React.CSSProperties;
+export function MinutesActions({ text, id }: { text: string; id: string }) {
+  const [copied, setCopied] = useState(false);
+  function download() {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+    link.download = "ata-" + id + ".md";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+  return <>
+    <button type="button" onClick={async () => {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }}><Copy size={13}/>{copied ? "Copiada" : "Copiar"}</button>
+    <button type="button" onClick={download}><Download size={13}/>Baixar .md</button>
+  </>;
 }
 
-export function TeamMemoryPanel({
-  inputStyle,
-  secondaryBtn,
-}: TeamMemoryPanelProps): JSX.Element {
-  const [items, setItems] = useState<TeamMemoryItem[]>([]);
-  const [loading, setLoading] = useState(true);
+export function TeamMemoryPanel({ projectId }: { projectId: string }) {
+  const [items, setItems] = useState<TeamMemoryItem[]>();
   const [error, setError] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editExcerpt, setEditExcerpt] = useState("");
-  const [editSummary, setEditSummary] = useState("");
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const r = await window.desktopApi.listTeamMemory();
-      setItems(r.items.slice().reverse());
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao carregar memória");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
+  const [edit, setEdit] = useState<TeamMemoryItem>();
   useEffect(() => {
-    void load();
-  }, [load]);
+    void window.desktopApi.listTeamMemory({ projectId }).then(r => setItems(r.items)).catch(e => setError(e.message));
+  }, [projectId]);
 
-  function startEdit(item: TeamMemoryItem): void {
-    setEditingId(item.id);
-    setEditExcerpt(item.excerpt || "");
-    setEditSummary(item.fullSummary || "");
-  }
-
-  async function handleSaveEdit(itemId: string): Promise<void> {
+  async function change(item: TeamMemoryItem, remove = false) {
+    if (remove && !confirm("Excluir a ata, a transcrição e os insights deste registro? Os arquivos de áudio serão mantidos.")) return;
     try {
-      const r = await window.desktopApi.updateTeamMemoryItem({
-        itemId,
-        excerpt: editExcerpt,
-        fullSummary: editSummary,
-      });
-      setItems(r.items.slice().reverse());
-      setEditingId(null);
+      const next = remove ? await window.desktopApi.deleteTeamMemoryItem({ itemId: item.id })
+        : await window.desktopApi.updateTeamMemoryItem({ itemId: item.id, fullSummary: item.fullSummary, excerpt: item.excerpt });
+      setItems(next.items);
+      setEdit(undefined);
+      setError("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao salvar");
+      setError(e instanceof Error ? e.message : "Não foi possível atualizar o histórico.");
     }
   }
 
-  async function handleDelete(itemId: string): Promise<void> {
-    const ok = globalThis.confirm("Excluir este registro da memória do time?");
-    if (!ok) return;
-    try {
-      const r = await window.desktopApi.deleteTeamMemoryItem({ itemId });
-      setItems(r.items.slice().reverse());
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao excluir");
-    }
-  }
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 8 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <span style={{ color: C.text, fontSize: 13, fontWeight: 600 }}>Memória do time</span>
-        <button type="button" style={secondaryBtn} onClick={() => void load()}>
-          Atualizar
-        </button>
-      </div>
-      <p style={{ color: C.textMuted, fontSize: 11, margin: 0, lineHeight: 1.5 }}>
-        Resumos salvos ao encerrar reuniões. Exclua entradas antigas ou incorretas.
-      </p>
-      {loading && <p style={{ color: C.textMuted, fontSize: 12 }}>Carregando…</p>}
-      {error && <p style={{ color: C.error, fontSize: 12 }}>{error}</p>}
-      {!loading && items.length === 0 && (
-        <p style={{ color: C.textMuted, fontSize: 12 }}>Nenhum registro ainda.</p>
-      )}
-      {items.map((item) => (
-        <div
-          key={item.id}
-          style={{
-            background: C.surface2,
-            border: `1px solid ${C.border}`,
-            borderRadius: 8,
-            padding: 10,
-            display: "flex",
-            flexDirection: "column",
-            gap: 6,
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-            <span style={{ color: C.textMuted, fontSize: 10 }}>
-              {new Date(item.createdAtIso).toLocaleString("pt-BR")}
-            </span>
-            <div style={{ display: "flex", gap: 6 }}>
-              <button
-                type="button"
-                onClick={() => startEdit(item)}
-                style={{ ...secondaryBtn, padding: "4px 8px", fontSize: 10 }}
-              >
-                Editar
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDelete(item.id)}
-                style={{
-                  ...secondaryBtn,
-                  padding: "4px 8px",
-                  fontSize: 10,
-                  color: C.error,
-                  borderColor: C.error,
-                }}
-              >
-                Excluir
-              </button>
-            </div>
+  const visible = items?.filter(i => (i.projectId || "") === projectId).reverse();
+  return <div className="meet-stack">
+    {error && <p role="alert">{error}</p>}
+    {!items && !error && <p>Carregando atas…</p>}
+    {visible?.length === 0 && <div className="meet-empty"><FileText size={22}/>Nenhuma reunião salva {projectId ? "neste projeto" : "sem projeto"}.</div>}
+    {visible?.map(item => {
+      const minutes = item.fullSummary || item.excerpt || "";
+      return <details className="meet-entry" key={item.id}>
+        <summary><b>{new Date(item.startedAtIso || item.createdAtIso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</b>
+          {" · "}{item.objective || item.projectName || "Reunião"}</summary>
+        {edit?.id === item.id ? <div className="meet-stack">
+          <label>Descrição curta<textarea value={edit.excerpt || ""} onChange={e => setEdit({ ...edit, excerpt: e.target.value })}/></label>
+          <label>Ata<textarea rows={8} value={edit.fullSummary || ""} onChange={e => setEdit({ ...edit, fullSummary: e.target.value })}/></label>
+          <div className="meet-row"><button type="button" onClick={() => setEdit(undefined)}>Cancelar</button>
+            <button type="button" className="meet-primary" onClick={() => change(edit)}>Salvar ata</button></div>
+        </div> : <>
+          {item.excerpt && !minutes.startsWith(item.excerpt) && <p className="meet-hint">{item.excerpt}</p>}
+          <div className="meet-text">{minutes}</div>
+          <div className="meet-row meet-wrap">
+            <MinutesActions text={minutes} id={item.id}/>
+            <button type="button" aria-label="Editar ata" onClick={() => setEdit(item)}><Pencil size={14}/></button>
+            <button type="button" aria-label="Excluir ata" onClick={() => change(item, true)}><Trash2 size={14}/></button>
           </div>
-          {item.objective && (
-            <span style={{ color: C.accent, fontSize: 11, fontWeight: 600 }}>{item.objective}</span>
-          )}
-          {editingId === item.id ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <textarea
-                value={editExcerpt}
-                onChange={(e) => setEditExcerpt(e.target.value)}
-                rows={2}
-                placeholder="Trecho"
-                style={inputStyle}
-              />
-              <textarea
-                value={editSummary}
-                onChange={(e) => setEditSummary(e.target.value)}
-                rows={4}
-                placeholder="Resumo completo"
-                style={inputStyle}
-              />
-              <button
-                type="button"
-                style={{ ...secondaryBtn, alignSelf: "flex-start" }}
-                onClick={() => void handleSaveEdit(item.id)}
-              >
-                Salvar
-              </button>
-            </div>
-          ) : (
-            <>
-              <p style={{ color: C.text, fontSize: 11, margin: 0, whiteSpace: "pre-wrap" }}>
-                {item.excerpt || item.fullSummary?.slice(0, 400) || "(sem texto)"}
-              </p>
-              {item.fullSummary && item.fullSummary.length > 400 && (
-                <details>
-                  <summary style={{ color: C.textMuted, fontSize: 10, cursor: "pointer" }}>
-                    Ver resumo completo
-                  </summary>
-                  <pre
-                    style={{
-                      ...inputStyle,
-                      marginTop: 6,
-                      fontSize: 10,
-                      whiteSpace: "pre-wrap",
-                      maxHeight: 160,
-                      overflow: "auto",
-                    }}
-                  >
-                    {item.fullSummary}
-                  </pre>
-                </details>
-              )}
-            </>
-          )}
-        </div>
-      ))}
-    </div>
-  );
+        </>}
+        {!!item.insights?.length && <details><summary>Sugestões da IA ({item.insights.length})</summary>
+          {item.insights.map((i, index) => <p key={index}><b>{i.questionText}</b><br/>{i.suggestedResponse}</p>)}</details>}
+        {item.transcript && <details><summary>Transcrição</summary><div className="meet-text">{item.transcript}</div></details>}
+        {item.recordingDir && <p className="meet-hint">Pasta de áudio · {item.recordingDir}</p>}
+      </details>;
+    })}
+  </div>;
 }

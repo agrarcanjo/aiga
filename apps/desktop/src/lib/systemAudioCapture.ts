@@ -1,3 +1,5 @@
+import { createDefaultOutput } from "./defaultOutput";
+
 /**
  * Captura de áudio (microfone ou saída do sistema) no renderer.
  * FFmpeg NÃO tem input WASAPI no upstream — loopback real no Windows usa desktopCapturer.
@@ -21,10 +23,8 @@ export async function getDesktopLoopbackSource(): Promise<DesktopLoopbackSource>
  * Abre stream com áudio de loopback (o que toca nos alto-falantes).
  * Mantém o track de vídeo vivo (exigência do Chromium no Windows) sem usá-lo na UI.
  */
-export async function openSystemAudioStream(sourceId: string): Promise<{
-  stream: MediaStream;
-  audioStream: MediaStream;
-}> {
+async function openSystemAudioStream(): Promise<MediaStream> {
+  const { id: sourceId } = await getDesktopLoopbackSource();
   const constraints = {
     audio: {
       mandatory: {
@@ -51,10 +51,19 @@ export async function openSystemAudioStream(sourceId: string): Promise<{
     );
   }
 
-  // MediaRecorder só com áudio; mantém `stream` (com vídeo) vivo no caller.
-  const audioStream = new MediaStream(audioTracks);
-  return { stream, audioStream };
+  return stream;
 }
+
+// O Chromium oferece sinkId none para grafos que só processam áudio.
+export function processingContext() {
+  return new AudioContext({ sinkId: { type: "none" }, latencyHint: "interactive" } as AudioContextOptions);
+}
+
+export const systemOutput = createDefaultOutput({
+  devices: navigator.mediaDevices,
+  open: openSystemAudioStream,
+  createContext: processingContext,
+});
 
 export function stopMediaStream(stream: MediaStream | null | undefined): void {
   stream?.getTracks().forEach((t) => t.stop());
@@ -66,22 +75,20 @@ export function isLoopbackMode(mode: string | undefined): boolean {
 
 /**
  * Abre a fonte configurada: microfone (getUserMedia) ou saída do sistema (desktopCapturer).
- * `stream` é a fonte completa (pode conter vídeo) e deve ser parada no fim;
- * `audioStream` contém apenas áudio e serve para MediaRecorder/medidor.
+ * Cada consumidor libera sua captura por close(). O loopback é compartilhado.
  */
 export async function openCaptureStream(mode: string, deviceId?: string): Promise<{
-  stream: MediaStream;
   audioStream: MediaStream;
+  close: () => void;
 }> {
   if (!isLoopbackMode(mode)) {
     // echoCancellation evita que o áudio da reunião volte pelo microfone e duplique a transcrição.
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, deviceId: deviceId ? { exact: deviceId } : undefined },
     });
-    return { stream, audioStream: stream };
+    return { audioStream: stream, close: () => stopMediaStream(stream) };
   }
-  const source = await getDesktopLoopbackSource();
-  return openSystemAudioStream(source.id);
+  return systemOutput.acquire();
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
@@ -168,17 +175,14 @@ export async function startPcmStreamCapture(options: {
   sampleRate?: 16000 | 24000;
   onFrame: (pcm: ArrayBuffer) => void;
 }): Promise<ChunkedCaptureController> {
-  const { stream, audioStream } = await openCaptureStream(options.mode, options.deviceId);
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) {
-    stopMediaStream(audioStream);
-    stopMediaStream(stream);
-    throw new Error("AudioContext indisponível para captura em streaming.");
+  const { close: release, audioStream } = await openCaptureStream(options.mode, options.deviceId);
+  let ctx: AudioContext;
+  try {
+    ctx = processingContext();
+  } catch (error) {
+    release();
+    throw error;
   }
-
-  const ctx = new AudioCtx();
   const workletUrl = URL.createObjectURL(
     new Blob([PCM_WORKLET_SOURCE], { type: "application/javascript" })
   );
@@ -207,8 +211,7 @@ export async function startPcmStreamCapture(options: {
   } catch (error) {
     URL.revokeObjectURL(workletUrl);
     void ctx.close().catch(() => undefined);
-    stopMediaStream(audioStream);
-    stopMediaStream(stream);
+    release();
     throw error instanceof Error
       ? error
       : new Error("Falha ao iniciar a captura de áudio em streaming.");
@@ -239,8 +242,7 @@ export async function startPcmStreamCapture(options: {
         // ignore
       }
       void ctx.close().catch(() => undefined);
-      stopMediaStream(audioStream);
-      stopMediaStream(stream);
+      release();
     },
   };
 }
@@ -250,10 +252,11 @@ export async function startPcmStreamCapture(options: {
  */
 export async function startChunkedCapture(options: {
   mode: string;
+  deviceId?: string;
   timesliceMs?: number;
   onChunk: (chunkBase64: string) => void | Promise<void>;
-}): Promise<ChunkedCaptureController> {
-  const { stream, audioStream } = await openCaptureStream(options.mode);
+}): Promise<MeetingCaptureController> {
+  const { close: release, audioStream } = await openCaptureStream(options.mode, options.deviceId);
   const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
     ? "audio/webm;codecs=opus"
     : "audio/webm";
@@ -262,69 +265,73 @@ export async function startChunkedCapture(options: {
   try {
     recorder = new MediaRecorder(audioStream, { mimeType: mime, audioBitsPerSecond: 16000 });
   } catch (error) {
-    stopMediaStream(audioStream);
-    stopMediaStream(stream);
+    release();
     throw error;
   }
 
   let stopped = false;
+  let discard = false;
+  let pending = Promise.resolve();
+  let outstandingStops = 0;
+  let finish: () => void;
+  const done = new Promise<void>(resolve => { finish = resolve; });
 
-  recorder.ondataavailable = (ev) => {
-    if (!ev.data.size || stopped) {
-      return;
-    }
-    void ev.data
-      .arrayBuffer()
-      .then((buf) => options.onChunk(arrayBufferToBase64(buf)))
-      .catch(() => {
-        // chunk perdido nao interrompe a captura
-      });
+  recorder.ondataavailable = event => {
+    if (!event.data.size || discard) return;
+    const data = event.data.arrayBuffer();
+    pending = pending.then(async () => {
+      if (!discard) await options.onChunk(arrayBufferToBase64(await data));
+    });
   };
-
-  recorder.start();
+  recorder.onstop = () => {
+    outstandingStops = Math.max(0, outstandingStops - 1);
+    if (stopped && !outstandingStops) finish();
+  };
+  try {
+    recorder.start();
+  } catch (error) {
+    release();
+    throw error;
+  }
   const timer = setInterval(() => {
-    if (stopped) {
-      return;
-    }
-    if (recorder.state === "recording") {
+    if (!stopped && recorder.state === "recording") {
+      outstandingStops++;
       recorder.stop();
-    }
-    if (recorder.state === "inactive") {
       recorder.start();
     }
   }, options.timesliceMs ?? 6000);
 
+  function close(cancel: boolean) {
+    if (stopped) return;
+    stopped = true;
+    discard = cancel;
+    clearInterval(timer);
+    if (recorder.state !== "inactive") {
+      outstandingStops++;
+      recorder.stop();
+    }
+    if (!outstandingStops) finish();
+    release();
+  }
   return {
-    stream: audioStream,
-    mode: options.mode,
-    stop: () => {
-      if (stopped) {
-        return;
-      }
-      stopped = true;
-      clearInterval(timer);
-      try {
-        if (recorder.state !== "inactive") {
-          recorder.stop();
-        }
-      } catch {
-        // ignore
-      }
-      stopMediaStream(audioStream);
-      stopMediaStream(stream);
+    stream: audioStream, mode: options.mode,
+    stop: () => close(true),
+    async finish() {
+      close(false);
+      await done;
+      await pending;
     },
   };
 }
 
-export interface CaptureTestResult {
-  ok: boolean;
-  peakDbFs: number;
-  message: string;
+export interface MeetingCaptureController extends ChunkedCaptureController {
+  finish: () => Promise<void>;
 }
 
 export type CaptureSource = "microphone" | "system";
 
 export interface DualCaptureController {
+  finish: () => Promise<void>;
   micStream: MediaStream | null;
   systemStream: MediaStream | null;
   micError: string;
@@ -337,12 +344,14 @@ export interface DualCaptureController {
  * para distinguir quem falou (você x reunião).
  */
 export async function startDualChunkedCapture(options: {
+  deviceId?: string;
   timesliceMs?: number;
   onChunk: (chunkBase64: string, source: CaptureSource) => void | Promise<void>;
 }): Promise<DualCaptureController> {
   const results = await Promise.allSettled([
     startChunkedCapture({
       mode: "microphone",
+      deviceId: options.deviceId,
       timesliceMs: options.timesliceMs,
       onChunk: (chunk) => options.onChunk(chunk, "microphone"),
     }),
@@ -363,6 +372,7 @@ export async function startDualChunkedCapture(options: {
   }
 
   return {
+    async finish() { await Promise.all([micController?.finish(), systemController?.finish()]); },
     micStream: micController?.stream ?? null,
     systemStream: systemController?.stream ?? null,
     micError:
@@ -382,75 +392,4 @@ export async function startDualChunkedCapture(options: {
       systemController?.stop();
     },
   };
-}
-
-/**
- * Testa a fonte medindo o pico real em dBFS por alguns segundos.
- */
-export async function testCaptureSource(
-  mode: string,
-  durationMs = 3000
-): Promise<CaptureTestResult> {
-  let stream: MediaStream | null = null;
-  let audioStream: MediaStream | null = null;
-  let ctx: AudioContext | null = null;
-  try {
-    const opened = await openCaptureStream(mode);
-    stream = opened.stream;
-    audioStream = opened.audioStream;
-
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) {
-      return { ok: true, peakDbFs: -90, message: "Fonte aberta (medidor indisponível)." };
-    }
-
-    ctx = new AudioCtx();
-    const source = ctx.createMediaStreamSource(audioStream);
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 2048;
-    source.connect(analyser);
-    const data = new Uint8Array(analyser.fftSize);
-
-    let peak = 0;
-    const startedAt = Date.now();
-    while (Date.now() - startedAt < durationMs) {
-      analyser.getByteTimeDomainData(data);
-      for (let i = 0; i < data.length; i += 1) {
-        const amplitude = Math.abs((data[i] - 128) / 128);
-        if (amplitude > peak) {
-          peak = amplitude;
-        }
-      }
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-
-    const peakDbFs = peak > 1e-6 ? Number((20 * Math.log10(peak)).toFixed(1)) : -90;
-    const label = isLoopbackMode(mode) ? "saída do sistema" : "microfone";
-    if (peakDbFs <= -60) {
-      return {
-        ok: false,
-        peakDbFs,
-        message: `Fonte aberta (${label}), mas sem áudio audível. Reproduza som e teste novamente.`,
-      };
-    }
-    return {
-      ok: true,
-      peakDbFs,
-      message: `Fonte OK (${label}) — pico ${peakDbFs} dBFS.`,
-    };
-  } catch (error) {
-    return {
-      ok: false,
-      peakDbFs: -90,
-      message: error instanceof Error ? error.message : "Falha ao abrir a fonte de áudio.",
-    };
-  } finally {
-    if (ctx) {
-      void ctx.close().catch(() => undefined);
-    }
-    stopMediaStream(audioStream);
-    stopMediaStream(stream);
-  }
 }

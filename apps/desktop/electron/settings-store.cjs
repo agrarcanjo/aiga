@@ -77,14 +77,9 @@ function normalizeAudioCapture(partial) {
     ...DEFAULT_SETTINGS_AUDIO_CAPTURE,
     ...(partial || {})
   };
-  if (merged.mode === "output_device" && !merged.deviceId) {
+  // desktopCapturer sempre abre a saída padrão, inclusive nas configurações legadas.
+  if (merged.mode === "output_device" || merged.mode === "system_loopback") {
     merged.mode = "system_loopback";
-    merged.deviceId = "default";
-  }
-  if (
-    (merged.mode === "system_loopback" || merged.mode === "output_device") &&
-    !merged.deviceId
-  ) {
     merged.deviceId = "default";
   }
   return merged;
@@ -302,9 +297,7 @@ function createSettingsStore() {
     const audioCapture = normalizeAudioCapture(raw.audioCapture);
     if (
       raw.audioCapture?.mode !== audioCapture.mode ||
-      (raw.audioCapture?.deviceId || "") !== (audioCapture.deviceId || "") ||
-      ((audioCapture.mode === "system_loopback" || audioCapture.mode === "output_device") &&
-        !raw.audioCapture?.deviceId)
+      (raw.audioCapture?.deviceId || "") !== (audioCapture.deviceId || "")
     ) {
       writeRaw({
         ...raw,
@@ -385,9 +378,7 @@ function createSettingsStore() {
     const rawDeviceId = raw.audioCapture?.deviceId;
     if (
       rawMode !== merged.mode ||
-      (rawDeviceId || "") !== (merged.deviceId || "") ||
-      ((merged.mode === "system_loopback" || merged.mode === "output_device") &&
-        !rawDeviceId)
+      (rawDeviceId || "") !== (merged.deviceId || "")
     ) {
       writeRaw({
         ...raw,

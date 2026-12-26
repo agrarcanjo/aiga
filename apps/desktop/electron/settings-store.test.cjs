@@ -178,3 +178,20 @@ test("salvar configurações sem apiKey preserva a chave existente", () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test("captura segue a saída padrão sem sobrescrever o microfone nem a pasta de gravações", () => {
+  withStore(open => {
+    open().savePartial({
+      selectedAudioInputDeviceId: "mic-usb",
+      audioCapture: { mode: "output_device", deviceId: "fone-antigo", saveRecordings: true, recordingsPath: "pasta" }
+    });
+    const ac = open().getAudioCapture();
+    assert.equal(ac.mode, "system_loopback");
+    assert.equal(ac.deviceId, "default");
+    assert.equal(ac.recordingsPath, "pasta");
+    assert.equal(ac.saveRecordings, true);
+    assert.equal(open().getPublicSettings().selectedAudioInputDeviceId, "mic-usb");
+    open().savePartial({ audioCapture: { mode: "microphone", deviceId: "" } });
+    assert.equal(open().getAudioCapture().mode, "microphone");
+  });
+});

@@ -187,16 +187,40 @@ Variaveis principais:
 - `FEATURE_FORCE_LOCAL_ONLY`: true | false
 - `FEATURE_STEALTH_HARDENING`: off | safe | strict (inclui overlay de traducao)
 
-## Modo reuniao (G2/G3)
+## Captura de áudio
 
-- Atalho no header: icone **👥** (Modo reuniao).
-- Modos: **Observador** (resumo ao encerrar), **Ativo** (alertas de pergunta), **Hibrido** (ambos).
-- Pre-teste de audio (microfone ou saida do sistema) antes de iniciar; o teste mede o pico real em dBFS.
-- Captura dupla: fora do modo so-microfone, a reuniao grava **saida do sistema + microfone** em paralelo, com medidor de nivel por fonte e marcacao de quem falou na transcricao (`[Voce]` / `[Reuniao]`).
-- A gravacao de audio do chat tambem exibe medidor de nivel ao vivo enquanto grava.
-- Durante gravacao: barra GRAVANDO; em stealth, **bandeja do sistema** com cronometro e menu Encerrar/Cancelar.
-- **Configuracoes → Reuniao:** roteamento LLM (resumo, classificador ativo, traducao), memoria do time, apelidos padrao.
-- Perfis de contexto: `context-store` (JSON em userData).
+Em **Configurações → Captura de áudio**, escolha **Computador + microfone** ou **Só microfone** para as reuniões. No Live, escolha as fontes ao iniciar a sessão. O microfone segue a escolha da aba **Microfone**.
+
+Quando você usa o áudio do computador, o AIGA acompanha a saída padrão do Windows. Conectar ou retirar um fone pode causar uma breve pausa no som enquanto o AIGA reconecta a captura. A sessão continua aberta.
+
+1. Reproduza um vídeo e clique em **Testar por 3 s** para verificar se o som chega ao AIGA. O teste é local e não salva a gravação.
+2. Para acompanhar a troca de dispositivo, ligue **Medidor ao vivo**. O nome da saída aparece quando disponível.
+3. Se o medidor continuar sem sinal, clique em **Som do Windows** e confira a saída padrão. Verifique também se o aplicativo da chamada ou do vídeo envia o som para essa mesma saída. Uma saída exclusiva do aplicativo pode ficar fora da captura.
+
+## Reuniões por projeto
+
+Em **Configurações → Reunião → Projetos**, clique em **Novo** e informe o nome e o contexto que a IA deve considerar. É possível editar o projeto sem perder o histórico. **Nova reunião** abre a preparação com o projeto selecionado. Também é possível criar ou escolher o projeto diretamente no **Modo reunião**.
+
+1. Escolha o projeto e o tipo da reunião. O tipo sugere um objetivo e instruções. Para ajustar o perfil, o objetivo ou acrescentar um prompt, abra **Perfil, objetivo e instruções**.
+2. Escolha o modo e confira as fontes de áudio e o uso da nuvem. Abra **Aviso de captura e privacidade** e só inicie se tiver autorização. A confirmação fica registrada.
+3. Clique em **Encerrar e gerar ata**. O AIGA conclui os últimos trechos, gera a ata com decisões, próximos passos e insights e salva o registro. Também é possível encerrar pela bandeja do sistema.
+4. Acesse **Histórico** no modo reunião ou **Configurações → Reunião → Projetos** para ler, copiar, editar, exportar ou excluir uma ata. Registros antigos continuam disponíveis em **Sem projeto**.
+
+| Modo | Durante a reunião | Ao encerrar |
+| --- | --- | --- |
+| Observador | Captura e transcrição. Resumo parcial apenas se solicitado | Ata e insights |
+| Ativo | Detecta perguntas e sugere respostas. Use **Perguntar** para consultar a IA com o contexto da conversa | Ata, insights e sugestões mantidas |
+| Híbrido | Recursos do Ativo e um resumo automático a cada cinco minutos com novas falas | Ata, insights e sugestões mantidas |
+
+No modo oculto, abra **Ver sugestões** para ler os cartões na própria janela. Perguntas digitadas e sugestões ficam separadas da transcrição. Em **Preferências**, escolha o modo padrão, apelidos e o uso da nuvem. Desativar o classificador de perguntas mantém a detecção por regras locais e permite que a IA gere as respostas.
+
+### Áudio e privacidade
+
+- A entrevista usa as duas fontes de áudio. O AIGA identifica as falas de cada fonte e processa trechos de 8 s no Observador e 4 s nos outros modos.
+- Com a nuvem habilitada, a transcrição usa a primeira opção configurada e ativa entre OpenAI (`gpt-4o-mini-transcribe`) e Gemini (modelo padrão) na prioridade de **IA e modelos**. Na ausência de ambas, usa Whisper instalado. Atas, consultas e sugestões seguem o roteamento da IA. As chamadas podem gerar cobranças.
+- Para processamento local, instale Whisper e o servidor Llama com um modelo GGUF. Sem Llama, o AIGA mantém a transcrição e avisa que a ata está indisponível.
+- **Usar as duas últimas atas** é opcional e vem desligado. Quando ativado, até 2.500 caracteres de cada uma das duas últimas atas válidas do mesmo projeto complementam o contexto. Nenhuma ata anterior é usada em **Sem projeto**. Em reuniões acima de 120 mil caracteres, a análise final usa o começo e o fim e marca a ata como parcial.
+- Projetos, atas, transcrições e sugestões ficam em arquivos locais na pasta `contexts` dos dados do aplicativo. A limpeza de arquivos temporários não apaga esse histórico. Quando a gravação em disco está habilitada, os arquivos de áudio ficam separados por projeto, sessão e fonte. O histórico mostra a pasta. A exclusão da ata mantém os arquivos de áudio.
 
 ## Live · Legendas e tradução
 

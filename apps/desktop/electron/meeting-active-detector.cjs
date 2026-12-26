@@ -20,7 +20,7 @@ function normalizeAlias(alias) {
  */
 function heuristicDetectDirectedQuestion(transcript, aliases) {
   const normalizedAliases = (aliases || []).map(normalizeAlias).filter((a) => a.length >= 2);
-  const chunks = transcript.split(/[.!?\n]+/).map((s) => s.trim()).filter((s) => s.length > 3);
+  const chunks = transcript.split(/(?<=[.!?])|\n+/).map((s) => s.trim()).filter((s) => s.length > 3);
   const recent = chunks.slice(-10);
 
   for (let i = recent.length - 1; i >= 0; i -= 1) {
@@ -64,7 +64,7 @@ function buildClassifierPrompt(transcriptTail, aliases, profile) {
     `Perfil: ${profile?.name || ""} — ${profile?.role || ""}\n\n` +
     "Responda APENAS com JSON valido (sem markdown):\n" +
     '{"directedToUser":boolean,"questionText":string,"confidence":number}\n' +
-    "directedToUser=true se alguem parece fazer pergunta ou pedir opiniao DIRETAMENTE ao participante monitorado.\n" +
+    "directedToUser=true se a fala mais recente pede opinião ao participante ou traz uma pergunta técnica ou do projeto que o assistente possa responder. Descarte perguntas pessoais e conversa casual.\n" +
     "confidence entre 0 e 1.\n\n" +
     `Transcript (ultimos ~60s):\n${transcriptTail.slice(-4000)}`
   );
@@ -107,7 +107,7 @@ const INTERVIEW_SUGGESTION_PREFIX =
  */
 function heuristicDetectInterviewQuestion(transcript) {
   const chunks = transcript
-    .split(/[.!?\n]+/)
+    .split(/(?<=[.!?])|\n+/)
     .map((s) => s.trim())
     .filter((s) => s.length > 8);
   const recent = chunks.slice(-12);

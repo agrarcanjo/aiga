@@ -661,3 +661,32 @@ test("IPC preserva recortes menores que 10% na seleção e ao salvar", async () 
   assert.deepEqual(result.screenCapture.cropRegion, initial);
   await assert.rejects(harness.invoke("screenshot:capture:save", { cropRegion: { ...initial, width: 0 } }));
 });
+
+test("IPC preserva fonte, preferências, projeto e o tipo da reunião", async () => {
+  const harness = createHarness();
+  const id = require("node:crypto").randomUUID();
+  const project = { id, name: "Portal", context: "E-commerce", useHistory: true };
+  harness.dependencies.contextStore.saveProject = input => input;
+  harness.dependencies.contextStore.listProjects = () => [project];
+  assert.deepEqual(await harness.invoke("meeting:projects:save", project), project);
+  assert.deepEqual(await harness.invoke("meeting:projects:list"), [project]);
+  await assert.rejects(harness.invoke("meeting:projects:save", { ...project, name: " " }));
+  harness.dependencies.meetingOrchestrator.startSession = input => input;
+  const started = await harness.invoke("meeting:session:start", {
+    projectId: id, profileId: "p", objective: "", templateId: "daily", consentAccepted: true, useCloud: false
+  });
+  assert.equal(started.projectId, id);
+  assert.ok(started.objective);
+  const prefs = { chatFontSize: 16, meetingPrefs: { defaultMode: "hybrid", userAliases: ["Lia"], questionOnlyMode: true } };
+  harness.dependencies.settingsStore.savePartial = input => input;
+  assert.deepEqual((await harness.invoke("settings:save", prefs)).settings, prefs);
+});
+
+test("histórico consultado pelo projeto não retorna atas alheias ou antigas sem projeto", async () => {
+  const harness = createHarness();
+  const id = require("node:crypto").randomUUID();
+  const all = [{ id: "a", projectId: id }, { id: "b" }, { id: "c", projectId: require("node:crypto").randomUUID() }];
+  harness.dependencies.contextStore.listTeamMemory = () => all;
+  assert.deepEqual((await harness.invoke("context:team-memory:list", { projectId: id })).items, [all[0]]);
+  assert.deepEqual((await harness.invoke("context:team-memory:list", { projectId: "" })).items, [all[1]]);
+});

@@ -70,7 +70,7 @@ function applyTemplateToSessionInput(templateId, input) {
     ...input,
     objective: input.objective?.trim() ? input.objective : template.objective,
     customPrompt: input.customPrompt?.trim()
-      ? input.customPrompt
+      ? [template.customPrompt, input.customPrompt].join("\n")
       : template.customPrompt,
     mode: input.mode || template.suggestedMode
   };

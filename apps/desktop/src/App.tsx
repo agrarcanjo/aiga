@@ -150,6 +150,8 @@ export function App(): JSX.Element {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>("general");
+  const [meetingProject, setMeetingProject] = useState("");
+  const [meetingBusy, setMeetingBusy] = useState(false);
   const [appMode, setAppMode] = useState<AppMode>("chat");
   const [chatExpanded, setChatExpanded] = useState(false);
   const [zoomedImageUrl, setZoomedImageUrl] = useState<string | null>(null);
@@ -921,6 +923,26 @@ export function App(): JSX.Element {
         </header>
 
         {noticeMessage && <div role="status" aria-live="polite" style={{ padding: "8px 12px", fontSize: 12, color: C.text }}><span>{noticeMessage}</span><IconButton title="Fechar aviso" onClick={() => setNoticeMessage("")}><X /></IconButton></div>}
+        {(meetingBusy || (appMode === "meeting" && !settingsOpen)) && (
+          <div
+            style={
+              {
+                flex: 1,
+                overflowY: "auto",
+                padding: chatExpanded ? "16px 20px" : "10px 12px",
+                display: settingsOpen || appMode !== "meeting" ? "none" : "flex",
+                flexDirection: "column",
+                minHeight: 0,
+                userSelect: "text",
+                WebkitUserSelect: "text",
+                WebkitAppRegion: "no-drag",
+              } as React.CSSProperties
+            }
+          >
+            <MeetingModePanel stealthEnabled={stealthEnabled} onBusy={setMeetingBusy}
+              projectId={meetingProject} onProjectChange={setMeetingProject} />
+          </div>
+        )}
         {settingsOpen ? (
           <div
             style={
@@ -938,6 +960,11 @@ export function App(): JSX.Element {
           >
             <SettingsPage
               initialTab={settingsTab}
+              prepareMeeting={meetingBusy ? undefined : id => {
+                setMeetingProject(id);
+                setAppMode("meeting");
+                setSettingsOpen(false);
+              }}
               onClose={() => setSettingsOpen(false)}
               opacity={opacity}
               onOpacityChange={(v) => void handleSetOpacity(v)}
@@ -950,25 +977,7 @@ export function App(): JSX.Element {
               onSettingsChanged={() => void loadSettings()}
             />
           </div>
-        ) : appMode === "meeting" ? (
-          <div
-            style={
-              {
-                flex: 1,
-                overflowY: "auto",
-                padding: chatExpanded ? "16px 20px" : "10px 12px",
-                display: "flex",
-                flexDirection: "column",
-                minHeight: 0,
-                userSelect: "text",
-                WebkitUserSelect: "text",
-                WebkitAppRegion: "no-drag",
-              } as React.CSSProperties
-            }
-          >
-            <MeetingModePanel stealthEnabled={stealthEnabled} expanded={chatExpanded} />
-          </div>
-        ) : appMode === "translation" ? (
+        ) : appMode === "meeting" ? null : appMode === "translation" ? (
           <div
             style={
               {

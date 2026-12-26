@@ -159,9 +159,8 @@ function createLlmProviderRegistry(dependencies) {
       });
     }
 
-    // A tradução local usa o llama-server diretamente. O provider local simulado
-    // não pode produzir uma legenda nem servir como fallback de tradução.
-    if (feature === "translation" || feature === "liveInsights") {
+    // Live e reuniões locais usam o llama-server diretamente. Exclua a resposta simulada.
+    if (["translation", "liveInsights", "meetingSummary", "meetingActiveClassifier"].includes(feature)) {
       candidates = candidates.filter(route => route.providerId !== "local");
     }
     if (!candidates.length) {
